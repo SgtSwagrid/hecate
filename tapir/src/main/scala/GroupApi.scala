@@ -2,19 +2,21 @@ package com.alecdorrington.hecate
 package tapir
 
 import com.alecdorrington.hecate.model.{
-  Group, GroupDetails, Invitation, Invitee, JoinableGroup, ManagedGroup,
-  Membership, Principal, User,
+  Group, GroupDetails, GroupInvitation, GroupRename, Invitation, Invitee,
+  InviteResult, JoinableGroup, ManagedGroup, Membership, Principal,
 }
 import com.alecdorrington.hecate.tapir.Schemas.given
 import sttp.tapir.*
 import sttp.tapir.json.circe.*
 
 /**
-  * Descriptions of the endpoints for user groups, which nest through
-  * [[Group.parentId]], and whose managers are shared through [[SharingApi]] as
-  * any resource's holders are. Nobody joins a group without consenting: anyone
-  * who may change it joins at once, and anyone else by accepting an invitation,
-  * having a request admitted, or following an invite link.
+  * Descriptions of the endpoints for user groups, which may be members of one
+  * another, and whose managers are shared through [[SharingApi]] as any
+  * resource's holders are. Nobody joins a group without consenting: anyone who
+  * may change it joins at once, and anyone else by accepting an invitation,
+  * having a request admitted, or following an invite link. A group joins
+  * another likewise: at once when one person may change both, and otherwise by
+  * its managers accepting an invitation from the other's.
   */
 object GroupApi:
 
@@ -68,9 +70,9 @@ object GroupApi:
 
   /**
     * An endpoint that lists the groups the signed-in user may ask to join:
-    * public groups and groups nested inside one they are a member of, but none
-    * they manage, belong to or are invited to. Groups they have asked to join
-    * are always listed, so that they can withdraw the request.
+    * public groups and groups within one they are a member of, but none they
+    * manage, belong to or are invited to. Groups they have asked to join are
+    * always listed, so that they can withdraw the request.
     */
   val joinable: AuthApi.Secured[Unit, List[JoinableGroup]] = AuthApi
     .secured
@@ -99,7 +101,8 @@ object GroupApi:
 
   /**
     * An endpoint that creates a group owned by the signed-in user, returning it
-    * with its identifier.
+    * with its identifier. It is a member from the start of each group its
+    * details name, all of which the user must be able to change.
     */
   val create: AuthApi.Secured[GroupDetails, Group] = AuthApi
     .secured
@@ -108,19 +111,16 @@ object GroupApi:
     .in(jsonBody[GroupDetails])
     .out(jsonBody[Group])
 
-  /**
-    * An endpoint that renames or moves a group. A move nesting a group inside
-    * itself is refused.
-    */
-  val update: AuthApi.Secured[(Long, GroupDetails), Unit] = AuthApi
+  /** An endpoint that renames a group. */
+  val rename: AuthApi.Secured[(Long, GroupRename), Unit] = AuthApi
     .secured
     .put
     .in(group)
-    .in(jsonBody[GroupDetails])
+    .in(jsonBody[GroupRename])
 
   /**
-    * An endpoint that deletes a group and every group nested inside it that the
-    * signed-in user owns too. Any other group nested inside it takes its place.
+    * An endpoint that deletes a group. Its member groups survive, each becoming
+    * a member of every group the deleted group was a member of.
     */
   val delete: AuthApi.Secured[Long, Unit] = AuthApi.secured.delete.in(group)
 
@@ -161,16 +161,56 @@ object GroupApi:
     .in(group / "invite-link")
 
   /**
-    * An endpoint that invites a user, by username, to a group, returning the
-    * user. Inviting a member or an invitee changes nothing; inviting an
-    * applicant admits them, and inviting oneself joins.
+    * An endpoint that invites a person, by username, or a group, as a member,
+    * to a group, answering whom it invited and what came of it. Inviting a
+    * member or an invitee changes nothing; inviting an applicant admits them,
+    * and inviting oneself, or anyone or any group the inviter may agree for,
+    * joins. A group that encloses the group invited to is refused, as it would
+    * be within itself.
     */
-  val invite: AuthApi.Secured[(Long, Invitee), User] = AuthApi
+  val invite: AuthApi.Secured[(Long, Invitee), InviteResult] = AuthApi
     .secured
     .post
     .in(group / "invitations")
     .in(jsonBody[Invitee])
-    .out(jsonBody[User])
+    .out(jsonBody[InviteResult])
+
+  /**
+    * An endpoint that takes a group out of another, or withdraws its invitation
+    * to it, for whoever may change either.
+    */
+  val removeGroup: AuthApi.Secured[(Long, Long), Unit] = AuthApi
+    .secured
+    .delete
+    .in(group / "member-groups" / path[Long]("member"))
+
+  /**
+    * An endpoint that lists the pending invitations for groups the signed-in
+    * user may change to become members of others.
+    */
+  val groupInvitations: AuthApi.Secured[Unit, List[GroupInvitation]] = AuthApi
+    .secured
+    .get
+    .in("api" / "group-invitations")
+    .out(jsonBody[List[GroupInvitation]])
+
+  /**
+    * An endpoint that accepts an invitation for a group the signed-in user may
+    * change, making it a member of the other.
+    */
+  val acceptGroup: AuthApi.Secured[Long, Unit] = AuthApi
+    .secured
+    .post
+    .in("api" / "group-invitations" / path[Long]("invitation") / "accept")
+
+  /**
+    * An endpoint that declines an invitation for a group the signed-in user may
+    * change, deleting it.
+    */
+  val declineGroup: AuthApi.Secured[Long, Unit] = AuthApi
+    .secured
+    .post
+    .in("api" / "group-invitations" / path[Long]("invitation") / "decline")
 
   /**
     * An endpoint that admits to a group a user who has asked to join it.

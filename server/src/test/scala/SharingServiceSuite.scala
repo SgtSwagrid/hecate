@@ -226,7 +226,7 @@ class SharingServiceSuite extends CatsEffectSuite:
           clue(told),
         )
 
-  test("what nested groups owned between them passes to their owner"):
+  test("what groups owned between them passes to their owner"):
     served(): world =>
       for
         owner <- world.owner
@@ -235,7 +235,7 @@ class SharingServiceSuite extends CatsEffectSuite:
           .groups
           .create(
             owner.id,
-            GroupDetails("Panel", Some(club.id)),
+            GroupDetails("Panel", List(club.id)),
           )
         _    <- world.service.grant(owner, book, club.principal, Access.Own)
         _    <- world.service.grant(owner, book, panel.principal, Access.Own)

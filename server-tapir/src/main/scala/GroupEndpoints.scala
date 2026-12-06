@@ -59,9 +59,9 @@ final class GroupEndpoints
     user => details => groups.create(user, details),
   )
 
-  /** The server endpoint for [[GroupApi.update]]. */
-  lazy val update: ServerEndpoint[Any, IO] = auth.served(GroupApi.update)(
-    user => (group, details) => groups.update(user, group, details),
+  /** The server endpoint for [[GroupApi.rename]]. */
+  lazy val rename: ServerEndpoint[Any, IO] = auth.served(GroupApi.rename)(
+    user => (group, name) => groups.rename(user, group, name),
   )
 
   /** The server endpoint for [[GroupApi.delete]]. */
@@ -114,6 +114,26 @@ final class GroupEndpoints
     user => invitation => groups.decline(user, invitation),
   )
 
+  /** The server endpoint for [[GroupApi.removeGroup]]. */
+  lazy val removeGroup: ServerEndpoint[Any, IO] = auth.served(
+    GroupApi.removeGroup,
+  )(user => (group, member) => groups.removeGroup(user, group, member))
+
+  /** The server endpoint for [[GroupApi.groupInvitations]]. */
+  lazy val groupInvitations: ServerEndpoint[Any, IO] = auth.served(
+    GroupApi.groupInvitations,
+  )(user => _ => groups.groupInvitations(user))
+
+  /** The server endpoint for [[GroupApi.acceptGroup]]. */
+  lazy val acceptGroup: ServerEndpoint[Any, IO] = auth.served(
+    GroupApi.acceptGroup,
+  )(user => invitation => groups.acceptGroup(user, invitation))
+
+  /** The server endpoint for [[GroupApi.declineGroup]]. */
+  lazy val declineGroup: ServerEndpoint[Any, IO] = auth.served(
+    GroupApi.declineGroup,
+  )(user => invitation => groups.declineGroup(user, invitation))
+
   /** The endpoints to serve. */
   lazy val api: List[ServerEndpoint[Any, IO]] = List(
     list,
@@ -125,7 +145,7 @@ final class GroupEndpoints
     request,
     withdraw,
     create,
-    update,
+    rename,
     delete,
     setPublic,
     link,
@@ -137,4 +157,8 @@ final class GroupEndpoints
     invitations,
     accept,
     decline,
+    removeGroup,
+    groupInvitations,
+    acceptGroup,
+    declineGroup,
   )

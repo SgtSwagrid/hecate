@@ -11,7 +11,7 @@ Keep it concise and actionable.
 
 ## Project overview
 
-This is Hecate, a Scala 3 library for user accounts, sign-in sessions, nestable user groups and permissions,
+This is Hecate, a Scala 3 library for user accounts, sign-in sessions, user groups that may be members of one another, and permissions,
 for full stack websites built on Slick, Cats Effect and Laminar, and optionally Tapir. It is still a prototype.
 
 - `core` (`com.alecdorrington.hecate`, JVM + JS) - the model (`User`, `Caller`, `Group`, `Principal`, `Access`,
@@ -45,8 +45,21 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   back; `Permissions` goes through both. The system's case passes a literal to `Principal`: an enum's
   singleton case is made before its companion's strings are set, so `Principal.systemKind` would be
   null there. Groups are joined by invitation (which records who sent it), by a request a manager
-  admits (only of a group the asker can see: public, or nested in one they belong to), or by an
-  invite link; `LinkStore`/`LinkService` keep one link
+  admits (only of a group the asker can see: public, or within one they belong to), or by an
+  invite link. One group sits inside another only as its *member* (`group_member_groups`), of as
+  many groups as it likes; there is no parent: invited by a manager of the other (`inviteGroup`,
+  only a group the inviter can see, `group_group_invitations`), accepted by whoever may `Edit` it,
+  ended by either side's managers, or made in place (`GroupDetails.memberOf`, each needing `Edit`,
+  else `ParentGroupMissing`). Every walk upwards (`enclosure`, `climbs`) or downwards (`within`)
+  follows that one relation, so principals, grants, `membersWithin`, joinable groups and
+  `Membership.enclosing` (outermost first, `GroupStore.above`) all read it. No group is ever within
+  itself: every join first locks the member and every group enclosing the other
+  (`lockEnclosing`, grown until stable), then checks (`ensureOutside`), which a concurrent ring
+  of joins cannot slip past; such joins may deadlock, so `untangled` runs one the database rolled
+  back again (SQLSTATE class `40`). The `groups` table keeps the `parent_id` column of versions
+  that nested groups, written `NULL` and never read; `AuthTables.createIfNotExists` turns each
+  one left into a membership and clears it (`carryNestingOver`, idempotent). `invite` answers an
+  `Offer` with its `InviteStatus`; `LinkStore`/`LinkService` keep one link
   per group or resource, each a random `InviteCode` (six hexadecimal digits, any case, always one of 0-9; a stored code
   no longer valid counts as no link, and `ensure` replaces it), and a link
   to a resource grants its level through `GrantStore.raise`, under the row lock the host's `resources` hook takes.
@@ -54,13 +67,13 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   holds it and manage its link, under the same lock: a resource is never left with nobody holding `Own`
   (`SharingService.orphans`, checked inside the locked transaction), no link grants `Own`, and only a principal
   the owner may address (`GroupStore.mayAddress`) is granted anything; a change to a group's grants is told as
-  `Affected.Groups` (`GroupStore.grantsChanged`), as members see its owners. Deleting a group (`Own`) takes the groups
-  beneath it reached through groups the deleter owns too, lifts any other nested group to the nearest survivor, and
-  grants the deleter `Own` over whatever the deleted groups alone owned (`GroupStore.handOver`), so that rule holds there
-  too. `GroupStore` takes the host's `resources` hook for it and extends it with groups as `GroupStore.named`, which the
+  `Affected.Groups` (`GroupStore.grantsChanged`), as members see its owners. Deleting a group (`Own`) deletes it alone:
+  each member group becomes a member of every group the deleted one was a member of (`lift`, over `GroupStore.bridged`,
+  which account deletion's several groups share), and the deleter is granted `Own` over whatever the deleted group alone
+  owned (`GroupStore.handOver`), so that rule holds there too. `GroupStore` takes the host's `resources` hook for it and extends it with groups as `GroupStore.named`, which the
   host passes to `LinkService` and `SharingService`. `GroupStore.delete` locks in the order sharing and account deletion
   do: the groups' resources (found unlocked first, and any found since once the groups are locked), the deleter's row,
-  then the doomed groups, read again under their locks until none was nested beneath them meanwhile; sole ownership is
+  then the doomed group with every group it is a member of or holds (`lockAround`, grown until stable); sole ownership is
   read again under them, and a resource the hook no longer finds passes to nobody. An account takes the groups it alone
   owns, and those only such groups own (`GroupStore.soleGroupsOf`); a group someone else owns too survives.
   An account is a resource too (`Resource.user`, kind `Resource.userKind`, reserved): grants over it decide

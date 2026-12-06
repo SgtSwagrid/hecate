@@ -56,15 +56,15 @@ class JoiningSuite extends CatsEffectSuite:
         assertEquals(pending, List.empty[Invitation])
         assertEquals(refused, Some(english.groupMissing))
 
-  test("a member of a group may ask to join a group nested inside it"):
-    withStores("nested-request"): (groups, users, _) =>
+  test("a member of a group may ask to join a group within it"):
+    withStores("within-request"): (groups, users, _) =>
       for
         owner  <- register(users, "owner")
         member <- register(users, "member")
         dept   <- groups.create(owner.id, GroupDetails("Department"))
         team   <- groups.create(
           owner.id,
-          GroupDetails("Team", Some(dept.id)),
+          GroupDetails("Team", List(dept.id)),
         )
         _     <- enrol(groups, owner, dept.id, member)
         _     <- groups.request(member.id, team.id)
@@ -83,6 +83,11 @@ class JoiningSuite extends CatsEffectSuite:
         assertEquals(
           found.map(_.owners.map(_.principal)),
           List(List(Principal.Person(owner.id))),
+        )
+        // They belong to the department, so they see the team is in it.
+        assertEquals(
+          found.map(_.memberOf.map(_.id)),
+          List(List(dept.id)),
         )
 
   test("admitting someone who asked makes them a member, and nobody else"):
@@ -116,7 +121,7 @@ class JoiningSuite extends CatsEffectSuite:
         dept     <- groups.create(owner.id, GroupDetails("Department"))
         team     <- groups.create(
           owner.id,
-          GroupDetails("Team", Some(dept.id)),
+          GroupDetails("Team", List(dept.id)),
         )
         before    <- groups.joinable(stranger.id)
         refused   <- refusal(groups.request(stranger.id, team.id))
@@ -134,10 +139,10 @@ class JoiningSuite extends CatsEffectSuite:
         assertEquals(still, List.empty)
         assertEquals(after.map(_.group.id), List(team.id))
         assertEquals(after.map(_.group.public), List(true))
-        // A public group nested in a private one hides its parent.
+        // A public group in a private one hides that it is.
         assertEquals(
-          after.map(_.group.parentId),
-          List(None),
+          after.map(_.memberOf),
+          List(List.empty),
         )
         assertEquals(
           views.flatMap(_.applicants.map(_.id)),

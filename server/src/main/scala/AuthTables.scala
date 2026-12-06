@@ -72,7 +72,13 @@ final class AuthTables
 
     override def * = (tokenHash, userId, expiresAt).mapTo[SessionRow]
 
-  /** A table of user groups, with the columns of [[GroupRow]]. */
+  /**
+    * A table of user groups, with the columns of [[GroupRow]] and one more,
+    * `parent_id`, which earlier versions nested groups by. It is kept, as this
+    * library never changes a table it made, but nothing reads it: what it held
+    * is carried over to [[MemberGroups]] (see [[createIfNotExists]]), and it is
+    * written `NULL`.
+    */
   final class Groups
     (tag: Tag)
     extends Table[GroupRow](tag, s"${ prefix }user_groups"):
@@ -89,7 +95,10 @@ final class AuthTables
 
     def byPublic = index(s"${ prefix }user_groups_public", public)
 
-    override def * = (id, name, parentId, public).mapTo[GroupRow]
+    override def * = (id, name, parentId, public).<>(
+      (id, name, _, public) => GroupRow(id, name, public),
+      row => Some((row.id, row.name, Option.empty[Long], row.public)),
+    )
 
   /** A table of group memberships, with the columns of [[MemberRow]]. */
   final class Members
@@ -129,6 +138,58 @@ final class AuthTables
     )
 
     override def * = (id, groupId, userId, inviterId).mapTo[InvitationRow]
+
+  /**
+    * A table of groups that are members of other groups, with the columns of
+    * [[MemberGroupRow]]. It is all that puts one group inside another.
+    */
+  final class MemberGroups
+    (tag: Tag)
+    extends Table[MemberGroupRow](tag, s"${ prefix }group_member_groups"):
+
+    def groupId  = column[Long]("group_id")
+    def memberId = column[Long]("member_id")
+
+    def byGroup = index(
+      s"${ prefix }group_member_groups_group",
+      (groupId, memberId),
+    )
+
+    def byMember = index(
+      s"${ prefix }group_member_groups_member",
+      memberId,
+    )
+
+    override def * = (groupId, memberId).mapTo[MemberGroupRow]
+
+  /**
+    * A table of invitations for groups to become members of other groups, with
+    * the columns of [[GroupInvitationRow]].
+    */
+  final class GroupInvitations
+    (tag: Tag)
+    extends Table[GroupInvitationRow](
+      tag,
+      s"${ prefix }group_group_invitations",
+    ):
+
+    def id        = column[Long]("id", O.PrimaryKey, O.AutoInc)
+    def groupId   = column[Long]("group_id")
+    def inviteeId = column[Long]("invitee_id")
+    def inviterId = column[Long]("inviter_id")
+
+    def byGroup = index(
+      s"${ prefix }group_group_invitations_group",
+      (groupId, inviteeId),
+    )
+
+    def byInvitee = index(
+      s"${ prefix }group_group_invitations_invitee",
+      inviteeId,
+    )
+
+    override def * =
+      (id, groupId, inviteeId, inviterId).mapTo[GroupInvitationRow]
 
   /** A table of requests to join a group, with the columns of [[RequestRow]]. */
   final class Requests
@@ -330,6 +391,12 @@ final class AuthTables
   /** The table of group invitations. */
   val invitations = TableQuery[Invitations]
 
+  /** The table of groups that are members of other groups. */
+  val memberGroups = TableQuery[MemberGroups]
+
+  /** The table of invitations for groups to join other groups. */
+  val groupInvitations = TableQuery[GroupInvitations]
+
   /** The table of requests to join a group. */
   val requests = TableQuery[Requests]
 
@@ -381,18 +448,44 @@ final class AuthTables
 
   /**
     * Creates each of this library's tables the database lacks, with its
-    * indexes, leaving existing tables untouched; safe on every startup. There
-    * are no migrations: a table whose shape changed is not altered.
+    * indexes, leaving the shape of existing tables untouched; safe on every
+    * startup. There are no migrations: a table whose shape changed is not
+    * altered.
     *
     * Missing tables are found in the database's metadata, as
     * `CREATE TABLE IF NOT EXISTS` guards only the table, and Slick's separate
     * index statements would fail on a second startup.
+    *
+    * Groups that earlier versions nested inside another, by the `parent_id` of
+    * [[Groups]], are then made members of it instead (see [[MemberGroups]]),
+    * and the column cleared, so that each is carried over once.
     */
   def createIfNotExists: DBIO[Unit] = MTable
     .getTables
     .flatMap: held =>
       val names = held.map(_.name.name.toLowerCase(Locale.ROOT)).toSet
       DBIO.seq(createMissing(names)*)
+    .andThen(carryNestingOver)
+
+  /**
+    * Makes every group still nested by `parent_id` a member of its parent,
+    * unless it is one already, and clears the column.
+    */
+  private def carryNestingOver: DBIO[Unit] =
+    val nested = groups.filter(_.parentId.isDefined)
+    (for
+      rows <- nested.map(group => (group.parentId, group.id)).result
+      pairs = rows.collect { case (Some(parent), id) =>
+        MemberGroupRow(parent, id)
+      }
+      held <-
+        if pairs.isEmpty then DBIO.successful(Seq.empty[MemberGroupRow])
+        else memberGroups.filter(_.memberId inSet pairs.map(_.memberId)).result
+      fresh = pairs.distinct.filterNot(held.contains)
+      _ <- if fresh.isEmpty then DBIO.unit else memberGroups ++= fresh
+      _ <-
+        if rows.isEmpty then DBIO.unit else nested.map(_.parentId).update(None)
+    yield ()).transactionally
 
   /**
     * Creates the tables not among the given lower-case names. Case is folded by
@@ -418,6 +511,8 @@ final class AuthTables
     sentMails,
     suspensions,
     passwordsSet,
+    memberGroups,
+    groupInvitations,
   )
 
 /**
@@ -478,10 +573,6 @@ final case class SessionRow
   * @param name
   *   The display name.
   *
-  * @param parentId
-  *   The identifier of the group this one is nested inside, or `None` for a
-  *   top-level group.
-  *
   * @param public
   *   Whether everyone can find the group and ask to join it.
   */
@@ -489,12 +580,11 @@ final case class GroupRow
   (
     id: Long,
     name: String,
-    parentId: Option[Long],
     public: Boolean = false,
   ):
 
   /** The group this row stores. */
-  def toGroup: Group = Group(id, name, parentId, public)
+  def toGroup: Group = Group(id, name, public)
 
 /**
   * A stored membership of a group.
@@ -528,6 +618,42 @@ final case class InvitationRow
     id: Long,
     groupId: Long,
     userId: Long,
+    inviterId: Long,
+  )
+
+/**
+  * A stored membership of one group in another, at most one per pair, whose
+  * members belong to the other through it.
+  *
+  * @param groupId
+  *   The identifier of the group it is a member of.
+  *
+  * @param memberId
+  *   The identifier of the member group.
+  */
+final case class MemberGroupRow(groupId: Long, memberId: Long)
+
+/**
+  * A stored pending invitation for a group to become a member of another, at
+  * most one per pair, deleted once accepted or declined.
+  *
+  * @param id
+  *   The identifier, assigned by the database.
+  *
+  * @param groupId
+  *   The identifier of the group invited to.
+  *
+  * @param inviteeId
+  *   The identifier of the group invited.
+  *
+  * @param inviterId
+  *   The identifier of the user who sent the invitation.
+  */
+final case class GroupInvitationRow
+  (
+    id: Long,
+    groupId: Long,
+    inviteeId: Long,
     inviterId: Long,
   )
 

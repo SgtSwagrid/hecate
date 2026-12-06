@@ -15,7 +15,7 @@ class OwnershipSuite extends CatsEffectSuite:
 
   import OwnershipSuite.*
 
-  test("a group's creator owns it, and nobody else manages it or nests in it"):
+  test("a group's creator owns it, and nobody else manages or creates in it"):
     withStores("creator"): world =>
       import world.*
       for
@@ -29,7 +29,7 @@ class OwnershipSuite extends CatsEffectSuite:
         deleted  <- refusal(groups.delete(stranger.id, team.id))
         nested   <- refusal(groups.create(
           stranger.id,
-          GroupDetails("Inside", Some(team.id)),
+          GroupDetails("Inside", List(team.id)),
         ))
         kept <- groups.managed(owner.id)
       yield
@@ -48,7 +48,7 @@ class OwnershipSuite extends CatsEffectSuite:
           deleted,
           said(AuthRefusal.GroupMissing),
         )
-        // Nesting needs the right to change the parent.
+        // A group is created in another only by someone who may change that.
         assertEquals(
           nested,
           said(AuthRefusal.ParentGroupMissing),
@@ -72,11 +72,7 @@ class OwnershipSuite extends CatsEffectSuite:
         )
         seen    <- groups.managed(viewer.id)
         invited <- refusal(groups.invite(viewer.id, team.id, "owner"))
-        renamed <- refusal(groups.update(
-          viewer.id,
-          team.id,
-          GroupDetails("Mine now"),
-        ))
+        renamed <- refusal(groups.rename(viewer.id, team.id, "Mine now"))
         deleted <- refusal(groups.delete(viewer.id, team.id))
       yield
         assertEquals(seen.map(_.access), List(Access.View))
@@ -112,11 +108,7 @@ class OwnershipSuite extends CatsEffectSuite:
         _       <- groups.invite(editor.id, team.id, member.username)
         invited <- invitationTo(groups, member, team.id)
         _       <- groups.accept(member.id, invited.id)
-        _       <- groups.update(
-          editor.id,
-          team.id,
-          GroupDetails("Renamed"),
-        )
+        _       <- groups.rename(editor.id, team.id, "Renamed")
         _       <- groups.join(editor.id, team.id)
         seen    <- groups.managed(owner.id)
         sent    <- groups.invitations(member.id)
@@ -190,11 +182,7 @@ class OwnershipSuite extends CatsEffectSuite:
           Access.Own,
         )
         seen <- groups.managed(colleague.id)
-        _    <- groups.update(
-          colleague.id,
-          rota.id,
-          GroupDetails("Weekly rota"),
-        )
+        _    <- groups.rename(colleague.id, rota.id, "Weekly rota")
       yield assertEquals(
         seen.map(view => (view.group.id, view.access)),
         List(rota.id -> Access.Own),
@@ -254,7 +242,7 @@ class OwnershipSuite extends CatsEffectSuite:
           )),
         )
 
-  test("deleting a group lifts a nested group someone else owns"):
+  test("deleting a group lifts its member groups, whoever owns them"):
     withStores("lift"): world =>
       import world.*
       for
@@ -263,34 +251,39 @@ class OwnershipSuite extends CatsEffectSuite:
         top    <- groups.create(owner.id, GroupDetails("Top"))
         middle <- groups.create(
           owner.id,
-          GroupDetails("Middle", Some(top.id)),
+          GroupDetails("Middle", List(top.id)),
         )
         _ <- give(
           Resource.group(middle.id),
           Principal.Person(other.id),
           Access.Edit,
         )
-        // Someone who may change the middle group nests their own inside it.
+        // Someone who may change the middle group creates their own inside it.
         theirs <- groups.create(
           other.id,
-          GroupDetails("Theirs", Some(middle.id)),
+          GroupDetails("Theirs", List(middle.id)),
         )
         ours <- groups.create(
           owner.id,
-          GroupDetails("Ours", Some(middle.id)),
+          GroupDetails("Ours", List(middle.id)),
         )
         _    <- groups.delete(owner.id, middle.id)
         left <- groups.managed(other.id)
+        kept <- groups.managed(owner.id)
         gone <- groups.names(Seq(middle.id, ours.id))
       yield
-        assertEquals(gone, Map.empty)
+        assertEquals(gone, Map(ours.id -> "Ours"))
         assertEquals(
-          left.map(view => (view.group.id, view.group.parentId)),
-          List(theirs.id -> Some(top.id)),
+          left.map(view => (view.group.id, view.memberOf.map(_.id))),
+          List(theirs.id -> List(top.id)),
+        )
+        assertEquals(
+          kept.find(_.group.id == top.id).map(_.memberGroups.map(_.name)),
+          Some(List("Ours", "Theirs")),
         )
 
   test(
-    "whoever manages an enclosing group may address a nested group's members",
+    "whoever manages an enclosing group may address a member group's members",
   ):
     withStores("addressers"): world =>
       import world.*
@@ -306,7 +299,7 @@ class OwnershipSuite extends CatsEffectSuite:
         )
         squad <- groups.create(
           leader.id,
-          GroupDetails("Squad", Some(all.id)),
+          GroupDetails("Squad", List(all.id)),
         )
         _      <- enrol(groups, leader, squad.id, member)
         found  <- groups.addressersOf(member.id)

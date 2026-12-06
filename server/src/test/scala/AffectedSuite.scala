@@ -4,7 +4,8 @@ package server
 import Fixtures.{cheap, enrol}
 import cats.effect.{IO, Ref}
 import com.alecdorrington.hecate.model.{
-  Access, GroupDetails, Invitee, LinkTarget, PasswordChange, Resource, User,
+  Access, GroupDetails, GroupRename, Invitee, InviteStatus, LinkTarget,
+  PasswordChange, Resource, User,
 }
 import munit.CatsEffectSuite
 import slick.dbio.DBIO
@@ -50,7 +51,7 @@ class AffectedSuite extends CatsEffectSuite:
           .groups
           .create(
             owner.id,
-            GroupDetails("Team", Some(company.id)),
+            GroupDetails("Team", List(company.id)),
           )
         code <- world.groups.link(owner.id, team.id)
         _    <- world.reported
@@ -93,7 +94,7 @@ class AffectedSuite extends CatsEffectSuite:
           .invite(
             owner,
             team.id,
-            Invitee(invitee.username),
+            Invitee.Person(invitee.username),
           )
         told <- world.reported
         sent <- world.groups.invitations(invitee.id)
@@ -103,9 +104,15 @@ class AffectedSuite extends CatsEffectSuite:
           .invite(
             owner,
             team.id,
-            Invitee(invitee.username),
+            Invitee.Person(invitee.username),
           )
-        _     <- world.service.invite(owner, team.id, Invitee(owner.username))
+        _ <- world
+          .service
+          .invite(
+            owner,
+            team.id,
+            Invitee.Person(owner.username),
+          )
         again <- world.reported
       yield
         assert(told.headOption.exists(_.isInstanceOf[Affected.Groups]))
@@ -127,18 +134,12 @@ class AffectedSuite extends CatsEffectSuite:
           .groups
           .create(
             owner.id,
-            GroupDetails("Team", Some(company.id)),
+            GroupDetails("Team", List(company.id)),
           )
-        _ <- world.join(owner, company.id, member)
-        _ <- world.groups.invite(owner.id, team.id, invitee.username)
-        _ <- world.reported
-        _ <- world
-          .service
-          .update(
-            owner,
-            team.id,
-            GroupDetails("Squad", Some(company.id)),
-          )
+        _    <- world.join(owner, company.id, member)
+        _    <- world.groups.invite(owner.id, team.id, invitee.username)
+        _    <- world.reported
+        _    <- world.service.rename(owner, team.id, GroupRename("Squad"))
         told <- world.reported
       yield assertEquals(
         told,
@@ -167,7 +168,7 @@ class AffectedSuite extends CatsEffectSuite:
           List(Affected.Groups(Audience.Everyone, Set(club.id))),
         )
 
-  test("deleting a group concerns whoever was in it and its subgroups"):
+  test("deleting a group concerns whoever was in it and its member groups"):
     served: world =>
       for
         owner   <- world.signUp("owner")
@@ -177,7 +178,7 @@ class AffectedSuite extends CatsEffectSuite:
           .groups
           .create(
             owner.id,
-            GroupDetails("Team", Some(company.id)),
+            GroupDetails("Team", List(company.id)),
           )
         _    <- world.join(owner, team.id, member)
         _    <- world.reported
@@ -205,7 +206,7 @@ class AffectedSuite extends CatsEffectSuite:
             PasswordChange("hunter2222", "hunter3333"),
           )
         told    <- world.reported
-        refused <- world.service.update(stranger, club.id, GroupDetails("Mine"))
+        refused <- world.service.rename(stranger, club.id, GroupRename("Mine"))
         none    <- world.reported
       yield
         assertEquals(told, List(Affected.Account(user.id)))
@@ -214,6 +215,61 @@ class AffectedSuite extends CatsEffectSuite:
           "a stranger renamed someone else's group",
         )
         assertEquals(none, List.empty)
+
+  test("inviting a group reports who may answer it, beside both groups"):
+    served: world =>
+      for
+        lead     <- world.signUp("lead")
+        captain  <- world.signUp("captain")
+        research <- world.groups.create(lead.id, GroupDetails("Research"))
+        crew     <- world.groups.create(captain.id, GroupDetails("Crew"))
+        _        <- world.join(captain, crew.id, lead)
+        _        <- world.reported
+        result   <- world
+          .service
+          .invite(
+            lead,
+            research.id,
+            Invitee.Group(crew.id),
+          )
+        told <- world.reported
+        sent <- world.groups.groupInvitations(captain.id)
+        self <- world
+          .service
+          .invite(
+            lead,
+            research.id,
+            Invitee.Person("lead"),
+          )
+      yield
+        assertEquals(
+          result.map(_.status),
+          Right(InviteStatus.Invited),
+        )
+        assertEquals(
+          result.map(_.invitee.name),
+          Right(Some("Crew")),
+        )
+        assertEquals(
+          told.collect { case invited: Affected.GroupInvited => invited },
+          List(Affected.GroupInvited(
+            sent.head.id,
+            research.id,
+            crew.id,
+            Set(captain.id),
+          )),
+        )
+        assert(
+          told.exists:
+            case Affected.Groups(Audience.People(people), _) =>
+              people(captain.id) && people(lead.id)
+            case _ => false,
+          "the groups' managers were not told",
+        )
+        assertEquals(
+          self.map(_.status),
+          Right(InviteStatus.Joined),
+        )
 
 object AffectedSuite:
 

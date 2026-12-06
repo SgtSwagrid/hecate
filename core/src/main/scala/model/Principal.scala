@@ -6,10 +6,10 @@ import io.circe.syntax.*
 
 /**
   * A user, a group or the system, any of which access may be granted to. Access
-  * granted to a group reaches the members of it and of every group nested
-  * inside it, never of the groups enclosing it; access granted to the system
-  * reaches every user the host names as acting for it. Stored and sent as its
-  * [[kind]] and [[id]].
+  * granted to a group reaches the members of it and of every group within it,
+  * never of the groups enclosing it; access granted to the system reaches every
+  * user the host names as acting for it. Stored and sent as its [[kind]] and
+  * [[id]].
   *
   * @param kind
   *   The name this kind of principal is stored and sent as (e.g. `person`).

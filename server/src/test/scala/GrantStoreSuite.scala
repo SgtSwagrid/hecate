@@ -242,9 +242,11 @@ class GrantStoreSuite extends CatsEffectSuite:
         assertEquals(views, Set(1L))
         assertEquals(others, Set.empty[Long])
 
-  test("a grant to an enclosing group reaches nested members, not the reverse"):
+  test(
+    "a grant to a group reaches its member groups' members, not the reverse",
+  ):
     TestDb
-      .open("grants-nesting")
+      .open("grants-within")
       .use: db =>
         val groups      = GroupStore(TestDb.tables, db)
         val users       = UserStore(TestDb.tables, db)
@@ -257,7 +259,7 @@ class GrantStoreSuite extends CatsEffectSuite:
           dept  <- groups.create(owner.id, GroupDetails("Sales"))
           team  <- groups.create(
             owner.id,
-            GroupDetails("Retail", Some(dept.id)),
+            GroupDetails("Retail", List(dept.id)),
           )
           _ <- enrol(groups, owner, team.id, inner)
           _ <- enrol(groups, owner, dept.id, outer)
