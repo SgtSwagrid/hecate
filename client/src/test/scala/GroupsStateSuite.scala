@@ -8,7 +8,7 @@ class GroupsStateSuite extends FunSuite:
 
   import GroupsStateSuite.*
 
-  test("a list is nested by parent, siblings ordered by name at every depth"):
+  test("a list is nested by membership, siblings ordered by name throughout"):
     val forest = GroupsState.nest(List(
       view(1, "Sales"),
       view(2, "Zebra"),
@@ -30,7 +30,7 @@ class GroupsStateSuite extends FunSuite:
       List("Front desk"),
     )
 
-  test("every group appears once, its parent missing or in a cycle at the top"):
+  test("every group appears, one whose group is missing or in a cycle on top"):
     // The server never stores a cycle, but the client must not lose a group to
     // one, nor spin on it.
     val groups = List(
@@ -52,6 +52,37 @@ class GroupsStateSuite extends FunSuite:
       groups.map(_.group.id).sorted,
     )
     assertEquals(shown.distinct.size, shown.size)
+
+  test("a group that is a member of several groups is beneath each of them"):
+    val forest = GroupsState.nest(List(
+      view(1, "Sales"),
+      view(2, "Chess club"),
+      view(3, "Retail", parent = 1, alsoIn = 2),
+      view(4, "Front desk", parent = 3),
+    ))
+    assertEquals(
+      names(forest),
+      List("Chess club", "Sales"),
+    )
+    assertEquals(
+      forest.map(tree => names(tree.children)),
+      List(List("Retail"), List("Retail")),
+    )
+    assertEquals(
+      forest.map(_.outline().map((group, depth) => (group.group.name, depth))),
+      List(
+        List(
+          ("Chess club", 0),
+          ("Retail", 1),
+          ("Front desk", 2),
+        ),
+        List(
+          ("Sales", 0),
+          ("Retail", 1),
+          ("Front desk", 2),
+        ),
+      ),
+    )
 
   test("a tree outlines each group with its depth, in depth-first order"):
     val forest = GroupsState.nest(List(
@@ -103,18 +134,16 @@ object GroupsStateSuite:
       id: Long,
       name: String,
       parent: Long = 0,
+      alsoIn: Long = 0,
       members: List[User] = List.empty,
       invitees: List[User] = List.empty,
     )
     : ManagedGroup = ManagedGroup(
-    Group(
-      id,
-      name,
-      Option.when(parent != 0)(parent),
-    ),
+    Group(id, name),
     Access.Own,
     members,
     invitees,
+    memberOf = List(parent, alsoIn).filter(_ != 0).map(Group(_, "Outer")),
   )
 
   private def names(forest: List[GroupTree]): List[String] =

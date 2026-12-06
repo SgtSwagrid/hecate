@@ -97,8 +97,8 @@ final class Permissions(groups: GroupStore, grants: GrantStore):
   /**
     * Finds every user whom stored access of at least the given level over a
     * resource reaches: its personal grantees, the members of any group it is
-    * granted to or of a group nested inside one, and, if it is granted to the
-    * system, everyone acting for it. The reverse of [[access]].
+    * granted to or of a group within one, and, if it is granted to the system,
+    * everyone acting for it. The reverse of [[access]].
     *
     * @param resource
     *   The resource whose holders to find.

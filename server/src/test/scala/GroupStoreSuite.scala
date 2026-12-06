@@ -19,18 +19,18 @@ class GroupStoreSuite extends CatsEffectSuite:
     (check: (GroupStore, UserStore) => IO[Unit])
     : IO[Unit] = TestDb.groups(s"groups-$name").use(check.tupled)
 
-  test("created groups are listed back for their owner, nested, and empty"):
+  test("created groups are listed back for their owner, in place, and empty"):
     withStores("create"): (groups, users) =>
       for
         owner <- register(users, "manager")
         dept  <- groups.create(owner.id, GroupDetails("Sales"))
         team  <- groups.create(
           owner.id,
-          GroupDetails("Retail", Some(dept.id)),
+          GroupDetails("Retail", List(dept.id)),
         )
         _ <- groups.create(
           owner.id,
-          GroupDetails("Front desk", Some(team.id)),
+          GroupDetails("Front desk", List(team.id)),
         )
         all <- groups.managed(owner.id)
       yield
@@ -39,54 +39,56 @@ class GroupStoreSuite extends CatsEffectSuite:
           Some(dept),
         )
         assertEquals(
-          all.map(view => (view.group.name, view.group.parentId)),
+          all.map(view => (view.group.name, view.memberOf.map(_.id))),
           List(
-            ("Sales", None),
-            ("Retail", Some(dept.id)),
-            ("Front desk", Some(team.id)),
+            ("Sales", List.empty),
+            ("Retail", List(dept.id)),
+            ("Front desk", List(team.id)),
+          ),
+        )
+        assertEquals(
+          all.map(_.memberGroups.map(_.name)),
+          List(
+            List("Retail"),
+            List("Front desk"),
+            List.empty,
           ),
         )
         assertEquals(all.flatMap(_.members), List.empty)
         assertEquals(all.flatMap(_.invitees), List.empty)
 
-  test("updating renames and moves a group, but never inside its own subtree"):
-    withStores("update"): (groups, users) =>
+  test("renaming changes a name alone, and a group joins its owner's at once"):
+    withStores("rename"): (groups, users) =>
       for
-        owner <- register(users, "manager")
-        dept  <- groups.create(owner.id, GroupDetails("Sales"))
-        team  <- groups.create(owner.id, GroupDetails("Retail"))
-        _     <- groups.update(
-          owner.id,
-          team.id,
-          GroupDetails("Outlets", Some(dept.id)),
-        )
-        all  <- groups.managed(owner.id)
-        onto <- groups
-          .update(
-            owner.id,
-            dept.id,
-            GroupDetails("Sales", Some(team.id)),
-          )
-          .attempt
-        ontoSelf <- groups
-          .update(
-            owner.id,
-            dept.id,
-            GroupDetails("Sales", Some(dept.id)),
-          )
-          .attempt
+        owner    <- register(users, "manager")
+        stranger <- register(users, "stranger")
+        dept     <- groups.create(owner.id, GroupDetails("Sales"))
+        team     <- groups.create(owner.id, GroupDetails("Retail"))
+        _        <- groups.rename(owner.id, team.id, "Outlets")
+        refused  <- refusal(groups.rename(stranger.id, team.id, "Mine"))
+        _        <- groups.inviteGroup(owner.id, dept.id, team.id)
+        all      <- groups.managed(owner.id)
+        onto     <- refusal(groups.inviteGroup(owner.id, team.id, dept.id))
+        ontoSelf <- refusal(groups.inviteGroup(owner.id, dept.id, dept.id))
       yield
         assertEquals(
-          all.map(view => (view.group.name, view.group.parentId)),
+          refused,
+          Some("That group doesn't exist."),
+        )
+        assertEquals(
+          all.map(view => (view.group.name, view.memberOf.map(_.name))),
           List(
-            ("Sales", None),
-            ("Outlets", Some(dept.id)),
+            ("Sales", List.empty),
+            ("Outlets", List("Sales")),
           ),
         )
-        assert(onto.isLeft)
-        assert(ontoSelf.isLeft)
+        assertEquals(
+          onto,
+          Some("A group can't be within itself."),
+        )
+        assertEquals(ontoSelf, onto)
 
-  test("deleting a group deletes its subtree, members, invitations and grants"):
+  test("deleting a group deletes its members, invitations and grants alone"):
     TestDb
       .open("groups-delete")
       .use: db =>
@@ -114,18 +116,24 @@ class GroupStoreSuite extends CatsEffectSuite:
         for
           owner    <- register(users, "manager")
           employee <- register(users, "employee")
+          clerk    <- register(users, "clerk")
           invited  <- register(users, "invited")
-          dept     <- groups.create(owner.id, GroupDetails("Sales"))
-          team     <- groups.create(
+          company  <- groups.create(owner.id, GroupDetails("Company"))
+          dept     <- groups.create(
             owner.id,
-            GroupDetails("Retail", Some(dept.id)),
+            GroupDetails("Sales", List(company.id)),
+          )
+          team <- groups.create(
+            owner.id,
+            GroupDetails("Retail", List(dept.id)),
           )
           keep <- groups.create(owner.id, GroupDetails("Chess club"))
           _    <- enrol(groups, owner, team.id, employee)
-          _    <- groups.invite(owner.id, team.id, "invited")
+          _    <- enrol(groups, owner, dept.id, clerk)
+          _    <- groups.invite(owner.id, dept.id, "invited")
           _    <- grant(grants, db)(
             document,
-            Principal.Group(team.id),
+            Principal.Group(dept.id),
             Access.View,
           )
           _ <- grant(grants, db)(
@@ -136,22 +144,36 @@ class GroupStoreSuite extends CatsEffectSuite:
           _       <- groups.delete(owner.id, dept.id)
           all     <- groups.managed(owner.id)
           theirs  <- groups.enclosing(employee.id)
+          none    <- groups.enclosing(clerk.id)
           pending <- groups.invitations(invited.id)
           left    <- grants.over(document)
         yield
-          assertEquals(all.map(_.group), List(keep))
-          assertEquals(theirs, List.empty)
+          assertEquals(
+            all.map(_.group),
+            List(company, team, keep),
+          )
+          // Its member group takes its place, so its members stay within.
+          assertEquals(
+            all.map(_.memberOf.map(_.id)),
+            List(
+              List.empty,
+              List(company.id),
+              List.empty,
+            ),
+          )
+          assertEquals(
+            theirs,
+            List(company.id, team.id).sorted,
+          )
+          assertEquals(none, List.empty)
           assertEquals(pending, List.empty)
           assertEquals(
             left.map(_.principal),
             List(Principal.Group(keep.id)),
           )
-          // The cascade sees the whole subtree, before it is deleted.
-          assertEquals(
-            cascaded.sorted,
-            List(dept.id, team.id).sorted,
-          )
-          assertEquals(surviving, 2)
+          // The cascade sees the group before it is deleted.
+          assertEquals(cascaded, List(dept.id))
+          assertEquals(surviving, 1)
 
   test(
     "an invited user is an invitee, not a member, and is reached by nothing",
@@ -189,7 +211,7 @@ class GroupStoreSuite extends CatsEffectSuite:
         dept     <- groups.create(owner.id, GroupDetails("Sales"))
         team     <- groups.create(
           owner.id,
-          GroupDetails("Retail", Some(dept.id)),
+          GroupDetails("Retail", List(dept.id)),
         )
         _    <- enrol(groups, owner, team.id, employee)
         _    <- groups.invite(owner.id, team.id, "employee")
@@ -299,8 +321,8 @@ class GroupStoreSuite extends CatsEffectSuite:
         assertEquals(sent, List.empty)
         assertEquals(again, List(employee))
 
-  test("a member's effective groups are every ancestor of their own, no other"):
-    withStores("ancestors"): (groups, users) =>
+  test("a member's effective groups are all enclosing their own, and no other"):
+    withStores("enclosing"): (groups, users) =>
       for
         owner    <- register(users, "manager")
         stranger <- register(users, "stranger")
@@ -308,18 +330,18 @@ class GroupStoreSuite extends CatsEffectSuite:
         dept     <- groups.create(owner.id, GroupDetails("Sales"))
         team     <- groups.create(
           owner.id,
-          GroupDetails("Retail", Some(dept.id)),
+          GroupDetails("Retail", List(dept.id)),
         )
         row <- groups.create(
           owner.id,
-          GroupDetails("Front desk", Some(team.id)),
+          GroupDetails("Front desk", List(team.id)),
         )
         _ <- groups.create(owner.id, GroupDetails("Chess club"))
-        // Another owner's forest, which the walk must neither read nor reach.
+        // Another owner's groups, which the walk must neither read nor reach.
         theirs <- groups.create(stranger.id, GroupDetails("Accounts"))
         _      <- groups.create(
           stranger.id,
-          GroupDetails("Payroll", Some(theirs.id)),
+          GroupDetails("Payroll", List(theirs.id)),
         )
         _     <- enrol(groups, owner, row.id, employee)
         mine  <- groups.enclosing(employee.id)
@@ -365,11 +387,11 @@ class GroupStoreSuite extends CatsEffectSuite:
         company  <- groups.create(owner.id, GroupDetails("Company"))
         dept     <- groups.create(
           owner.id,
-          GroupDetails("Sales", Some(company.id)),
+          GroupDetails("Sales", List(company.id)),
         )
         team <- groups.create(
           owner.id,
-          GroupDetails("Retail", Some(dept.id)),
+          GroupDetails("Retail", List(dept.id)),
         )
         _     <- groups.create(owner.id, GroupDetails("Chess club"))
         _     <- enrol(groups, owner, team.id, employee)
@@ -440,7 +462,7 @@ class GroupStoreSuite extends CatsEffectSuite:
         dept     <- groups.create(owner.id, GroupDetails("Sales"))
         team     <- groups.create(
           owner.id,
-          GroupDetails("Retail", Some(dept.id)),
+          GroupDetails("Retail", List(dept.id)),
         )
         theirs <- groups.create(other.id, GroupDetails("Chess club"))
         _      <- enrol(groups, owner, team.id, member)

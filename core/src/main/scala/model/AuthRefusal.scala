@@ -99,10 +99,13 @@ enum AuthRefusal:
     */
   case LinkMissing
 
-  /** A group was to be nested inside a parent that does not exist. */
+  /**
+    * A group was to be created as a member of a group that does not exist, or
+    * that its creator may not change.
+    */
   case ParentGroupMissing
 
-  /** A group was to be nested inside itself, or a group inside it. */
+  /** A group was to become a member of itself, or of a group within it. */
   case GroupInsideItself
 
   /**

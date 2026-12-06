@@ -14,7 +14,7 @@
 > [!WARNING]
 > Hecate is still a prototype. Anything could be broken or change between minor versions.
 
-A library for user accounts, sign-in sessions, nestable user groups, and the permissions that people
+A library for user accounts, sign-in sessions, user groups that may be members of one another, and the permissions that people
 and groups hold over whatever your application calls a resource.
 It knows nothing of the application it serves: it opens no database, fixes no JDBC profile, needs no
 particular HTTP framework, connects to no mail server unless you add `hecate-smtp`, and renders
@@ -197,26 +197,29 @@ for logs.
 
 ### Groups
 
-Groups nest to arbitrary depth through `Group.parentId`. A group is itself a resource
+Groups hold people and other groups: a group may be a *member* of any number of other groups,
+to any depth (see *Groups as members* below), and that is the only way one group sits inside
+another. A group is itself a resource
 (`Resource.group(id)`, of the kind `Resource.groupKind`, which your own resources must not use),
 so who manages it is decided by grants over it, shared like any resource's (see *Sharing*):
 `View` sees who is in it, invited to it and asking to join (`GET /api/groups`, a `ManagedGroup`
 each, with the reader's access); `Edit` changes that and the group itself, its name, publicity
-and invite link, and nests groups inside it; and `Own` also deletes it and chooses who manages
+and invite link, and invites groups into it; and `Own` also deletes it and chooses who manages
 it. Its creator first holds `Own`, and it may then be run by several people, by another group or
 by the system. A group someone may not act on at the level an action needs is reported to them as
 missing (`GroupMissing`). Its members see it, its owners (each a `Holder`: a user, a group by
-name, or the system) and one another (`GET /api/groups/mine`, a `Membership` each, naming the
-groups enclosing it, which they belong to through it, without their members), but not who
+name, or the system) and one another (`GET /api/groups/mine`, a `Membership` each, naming every
+group it is within, outermost first, which they belong to through it, without their members), but not who
 is invited to it or asking to join; anyone else sees a group only by name, and only if they are invited to it or may ask
 to join it (see *Joining a group* below). Membership propagates *upwards*: a member of a
-group is effectively a member of every group it is nested inside, so anything addressed
-to a department also reaches the members of each team within it. `GroupStore.enclosing`
+group is effectively a member of every group that group is within, so anything addressed to a
+department also reaches the members of each team that is a member of it. `GroupStore.enclosing`
 returns exactly that set, and is the intended basis for "what may this user see?".
 
-Deleting a group deletes every group beneath it that its deleter owns too; any other group nested
-inside it moves up to the nearest group that remains. To delete whatever your application
-attaches to a group in the same transaction, pass a cascade:
+Deleting a group deletes that group alone. Each group that was a member of it becomes a member of
+every group it was itself a member of, so that nobody within it loses what reached them from
+above. To delete whatever your application attaches to a group in the same transaction, pass a
+cascade:
 
 ```scala
 GroupStore(
@@ -233,7 +236,7 @@ serves account deletion, where the principal is the user themselves; a user and 
 may share an identifier, so match on the kind you mean. It runs before the groups
 themselves are removed, so it may still join on them.
 
-Whatever the deleted groups alone owned passes to whoever deleted them, so that no resource is
+Whatever a deleted group alone owned passes to whoever deleted it, so that no resource is
 left without an owner. Pass `GroupStore` the `resources` hook that names and locks your own
 resources, so that this happens under each resource's row lock and never to a resource deleted
 meanwhile. `GroupStore.named` is that hook with groups added: pass it, not your own, to
@@ -272,8 +275,9 @@ completes it:
   reaches them in no way until then: `enclosing` counts memberships alone. The invitation
   names whoever sent it.
 - **A request**: a user asks to join a group they can see, and a manager admits or declines
-  them. A user can see a group that is *public* (`Group.public`), and any group nested inside
-  one they are a member of. `GET /api/groups/joinable` lists them.
+  them. A user can see a group that is *public* (`Group.public`), and any group within one they
+  are a member of. `GET /api/groups/joinable` lists them, each with the groups it is a member of
+  that the user can see too (`JoinableGroup.memberOf`).
 - **An invite link**: a manager makes a link, and whoever follows it joins (see *Invite
   links* below).
 
@@ -288,6 +292,42 @@ duplicate a row. The lock is skipped on SQLite, which admits one writer at a tim
 Inviting a username that does not exist is reported as such. That discloses whether an
 account exists, and is a deliberate trade so that someone inviting a list of names knows
 which they typed wrongly.
+
+`POST /api/groups/{group}/invitations` takes an `Invitee` (a person by username, or a group by
+id) and answers an `InviteResult`: whom it invited, by name, and its `InviteStatus`, `Invited`
+(an invitation awaits them), `Joined` (in at once) or `Member` (already in, nothing changed), so
+that the inviter can be told which.
+
+### Groups as members
+
+A group may be a *member* of other groups, and of as many as it likes: a team may be a member of
+its department and of a club as well. Its members, and those of every group within it, then
+belong to each of those groups through it. There is no other nesting: a group has no parent, only
+the groups it is a member of. A group joins as a person does, with both sides agreeing:
+
+- A manager of the other group invites it (`Invitee.Group(id)`), naming only a group they can
+  see: one they hold some access over, belong to, or may ask to join. Inviting a group they may
+  change too joins it at once.
+- Anyone who may change the invited group (`Edit`) accepts or declines it
+  (`GET /api/group-invitations`, a `GroupInvitation` each, and `POST
+  /api/group-invitations/{id}/accept` or `/decline`).
+- The managers of either group may end it (`DELETE /api/groups/{group}/member-groups/{member}`),
+  which also withdraws a pending invitation.
+
+A group may also be made already in place: `GroupDetails.memberOf` names the groups a new group
+is a member of from the start, each of which its creator must be able to change
+(`ParentGroupMissing` otherwise).
+
+`ManagedGroup` lists a group's `memberGroups`, `invitedGroups` and the groups it is a member of
+(`memberOf`), all by name alone: the other group's managers see that the group is in theirs, not
+who is in it. No group is ever within itself, so an invitation that would put one inside itself,
+directly or through others, is refused (`GroupInsideItself`), also when it is accepted after the
+groups changed and when several are made at once. Deleting a group ends its memberships and
+invitations either way.
+
+Databases made by versions that nested groups through a `parent_id` column keep that column,
+unused: `AuthTables.createIfNotExists` turns each group's parent into a membership of it, once,
+and clears it.
 
 ### Invite links
 
@@ -450,7 +490,7 @@ val grants   = GrantStore(tables, db)
 val accounts = AccountStore(tables, db, users, groups, grants, cascade)
 val auth     = AuthService(users, accounts = Some(accounts))
 
-// One cascade for both: the groups of a deleted subtree, or a deleted user.
+// One cascade for both: a deleted group, or a deleted user and the groups deleted with them.
 def cascade(principals: Seq[Principal]): DBIO[Unit] = ...
 ```
 
@@ -542,7 +582,7 @@ permissions.access(user, Resource("document", id))       // The highest access r
 permissions.accessible(user, "document", Access.View) // Every document they may see.
 ```
 
-A grant to a group reaches every member of it and of every group nested inside it, but never
+A grant to a group reaches every member of it and of every group within it, but never
 the other way round, and a grant to the system reaches every operator. `GrantStore`'s writes are returned as actions rather than run, so that
 they can join the transaction that creates or deletes the resource; lock the resource's own
 row before granting or revoking, as nothing else can.
@@ -592,6 +632,8 @@ GroupService(groups, affected = {
   case Affected.Groups(Audience.People(ids), _) => tellEach(ids)
   case Affected.Groups(Audience.Everyone, _)    => tellEveryone
   case Affected.Invited(invitation, _, invitee) => alert(invitee, invitation)
+  case Affected.GroupInvited(invitation, _, _, answerers) =>
+    answerers.foreach(alert(_, invitation))
   case Affected.Grants(resource, formerly)      => tellWhoeverSees(resource, formerly)
   case Affected.Account(user)                   => tellEach(Set(user))
 })
@@ -601,9 +643,12 @@ GroupService(groups, affected = {
 change to the group's members, for a host that tells people they were invited (with a
 notification, say). It is reported only when an invitation is made, never when inviting someone
 already invited or a member changes nothing, or enrols the inviter or an applicant at once.
+`Affected.GroupInvited` is its counterpart for a group invited, naming everyone who may answer it.
+A change to a group's membership in another concerns everyone who sees anything of either, and
+everyone within the member group, who now belongs to the other or no longer does.
 
 A change to who is in a group, invited to it or asking to join it concerns the group's managers, its
-members, who see one another, and that person; a change to the group itself (its name, nesting, visibility or existence)
+members, who see one another, and that person; a change to the group itself (its name, visibility or existence)
 concerns everyone who saw anything of it before or sees anything of it after, and everyone at all
 when it was or is public. `Affected.Groups` also names every group whose members may have changed,
 with those enclosing them, as anything the host addressed to one of them may now reach someone else.
@@ -625,7 +670,7 @@ deleting an account concerns everyone, as it leaves every group and grant it hel
 access): themselves, the system if they act for it, every group they may change (`Edit`), and
 every member of those groups. Invitees are excluded, as the relation must be one the recipient
 consented to and can end. `GroupStore.addressersOf(user)` is the reverse: whoever may change a
-group the user belongs to, directly or through nesting.
+group the user belongs to, directly or through other groups.
 `GroupStore.mayAddress(user, principal)` answers the same question for one principal in
 a single query.
 
@@ -649,8 +694,9 @@ div(child <-- auth.user.map {
 
 `AuthState.user` changes on startup, sign-in and sign-out, so other state can follow it to
 refetch whatever belongs to the user. Until `AuthState.ready` is `true` nothing is known
-yet, and a `None` user must not be read as "signed out". `GroupsState.forest` nests the
-server's flat group list for rendering. Both states take a `Wording` for the few things they
+yet, and a `None` user must not be read as "signed out". `GroupsState.forest` arranges the
+server's flat group list for rendering, each group beneath every group it is a member of, so
+one in several groups is shown in each. Both states take a `Wording` for the few things they
 say themselves; everything the server refuses arrives already worded.
 
 When your server says something changed (see *Telling people what changed*), call
@@ -718,13 +764,17 @@ ask again who is signed in whenever one is refused.
 | `GET`    | `/api/groups/mine`                      | List groups you are in, with members.     |
 | `GET`    | `/api/groups/joinable`                  | List the groups you may ask to join.      |
 | `POST`   | `/api/groups`                           | Create a group.                           |
-| `PUT`    | `/api/groups/{group}`                   | Rename or move a group.                   |
-| `DELETE` | `/api/groups/{group}`                   | Delete a group and the subgroups you own. |
+| `PUT`    | `/api/groups/{group}`                   | Rename a group.                           |
+| `DELETE` | `/api/groups/{group}`                   | Delete a group.                           |
 | `PUT`    | `/api/groups/{group}/public`            | Make a group public, or private again.    |
 | `PUT`    | `/api/groups/{group}/invite-link`       | Give a group an invite link.              |
 | `POST`   | `/api/groups/{group}/invite-link`       | Replace a group's invite link.            |
 | `DELETE` | `/api/groups/{group}/invite-link`       | Turn off a group's invite link.           |
-| `POST`   | `/api/groups/{group}/invitations`       | Invite a user.                            |
+| `POST`   | `/api/groups/{group}/invitations`       | Invite a user or a group.                 |
+| `DELETE` | `/api/groups/{group}/member-groups/{member}` | End a group's membership of another, or its invitation. |
+| `GET`    | `/api/group-invitations`                | List the invitations sent to groups you manage. |
+| `POST`   | `/api/group-invitations/{invitation}/accept`  | Accept an invitation for a group.   |
+| `POST`   | `/api/group-invitations/{invitation}/decline` | Decline an invitation for a group.  |
 | `PUT`    | `/api/groups/{group}/members/{member}`  | Admit someone who asked to join.          |
 | `DELETE` | `/api/groups/{group}/members/{member}`  | Remove a member, or cancel or decline.    |
 | `PUT`    | `/api/groups/{group}/membership`        | Join a group you manage.                  |

@@ -101,10 +101,13 @@ trait Wording:
     */
   val linkMissing: String
 
-  /** The refusal of a parent group that does not exist. */
+  /**
+    * The refusal of a group for a new group to be a member of, which does not
+    * exist.
+    */
   val parentGroupMissing: String
 
-  /** The refusal to nest a group inside itself. */
+  /** The refusal to make a group a member of itself, or of a group within it. */
   val groupInsideItself: String
 
   /**
@@ -495,10 +498,10 @@ object Wording:
     override val linkMissing: String =
       "That invite link doesn't work. Ask whoever sent it for a new one."
 
-    override val parentGroupMissing: String = "The parent group doesn't exist."
+    override val parentGroupMissing: String =
+      "The group it would be in doesn't exist."
 
-    override val groupInsideItself: String =
-      "A group can't be its own subgroup."
+    override val groupInsideItself: String = "A group can't be within itself."
 
     override def soleOwner(count: Int): String =
       val things = if count == 1 then "1 thing" else s"$count things"

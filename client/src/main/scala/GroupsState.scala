@@ -3,8 +3,8 @@ package client
 
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  Access, GroupDetails, Invitation, Invitee, JoinableGroup, ManagedGroup,
-  Membership, Principal, User,
+  Access, GroupDetails, GroupInvitation, GroupRename, Invitation, Invitee,
+  InviteResult, JoinableGroup, ManagedGroup, Membership, Principal, User,
 }
 import com.raquo.laminar.api.L.*
 import io.circe.Decoder
@@ -46,8 +46,9 @@ final class GroupsState
   val managed: Signal[List[ManagedGroup]] = listed[ManagedGroup]("/api/groups")
 
   /**
-    * The groups the signed-in user manages, nested, siblings ordered by name. A
-    * group nested inside one they do not manage is at the top level.
+    * The groups the signed-in user manages, each beneath every group of theirs
+    * it is a member of, siblings ordered by name. A group that is a member of
+    * none they manage is at the top level.
     */
   val forest: Signal[List[GroupTree]] = managed.map(GroupsState.nest)
 
@@ -73,6 +74,13 @@ final class GroupsState
     listed[Invitation]("/api/invitations")
 
   /**
+    * The pending invitations for groups the signed-in user may change to become
+    * members of others.
+    */
+  val groupInvitations: Signal[List[GroupInvitation]] =
+    listed[GroupInvitation]("/api/group-invitations")
+
+  /**
     * The groups the signed-in user may ask to join or has asked to join,
     * ordered by name.
     */
@@ -94,26 +102,31 @@ final class GroupsState
   def refresh(): Unit = refreshes.emit(())
 
   /**
-    * Creates a group.
+    * Creates a group. To put an existing group inside another, [[invite]] it
+    * there, and [[removeGroup]] to take it out.
     *
     * @param name
     *   The name of the group.
     *
-    * @param parent
-    *   The identifier of the group to nest it inside, or `None` for the top
-    *   level.
+    * @param memberOf
+    *   The identifiers of the groups it is a member of from the start, each of
+    *   which the signed-in user must be able to change.
     */
-  def create(name: String, parent: Option[Long] = None): Unit =
-    perform(Fetch.post(
-      "/api/groups",
-      body = GroupDetails(name, parent),
-    ))
+  def create
+    (
+      name: String,
+      memberOf: List[Long] = List.empty,
+    )
+    : Unit = perform(Fetch.post(
+    "/api/groups",
+    body = GroupDetails(name, memberOf),
+  ))
 
   /**
-    * Renames a group, leaving its place in the hierarchy alone.
+    * Renames a group.
     *
     * @param group
-    *   The group to rename.
+    *   The identifier of the group.
     *
     * @param name
     *   The new name.
@@ -124,39 +137,21 @@ final class GroupsState
     */
   def rename
     (
-      group: ManagedGroup,
+      group: Long,
       name: String,
       refused: String => Unit = _ => (),
     )
     : Unit = perform(
-    update(
-      group.group.id,
-      GroupDetails(name, group.group.parentId),
+    Fetch.put(
+      s"/api/groups/$group",
+      body = GroupRename(name),
     ),
     refused,
   )
 
   /**
-    * Moves a group inside another, or to the top level.
-    *
-    * @param group
-    *   The group to move.
-    *
-    * @param parent
-    *   The identifier of the new parent, or `None` for the top level.
-    */
-  def move
-    (
-      group: ManagedGroup,
-      parent: Option[Long],
-    )
-    : Unit = perform(update(
-    group.group.id,
-    GroupDetails(group.group.name, parent),
-  ))
-
-  /**
-    * Deletes a group and every group nested inside it that the user owns too.
+    * Deletes a group. Its member groups survive, each becoming a member of
+    * every group the deleted group was a member of.
     *
     * @param group
     *   The identifier of the group.
@@ -164,18 +159,73 @@ final class GroupsState
   def delete(group: Long): Unit = perform(Fetch.delete(s"/api/groups/$group"))
 
   /**
-    * Invites a user to a group.
+    * Invites a person or a group to a group. Its outcome goes to the callbacks
+    * alone, never to [[error]], so that a caller says it beside whatever sent
+    * the invitation.
     *
     * @param group
     *   The identifier of the group.
     *
-    * @param username
-    *   The username of the user to invite.
+    * @param invitee
+    *   The person, by username, or the group to invite.
+    *
+    * @param answered
+    *   The callback given whom was invited and what came of it.
+    *
+    * @param refused
+    *   The callback given the reason the invitation was refused or could not be
+    *   sent.
     */
-  def invite(group: Long, username: String): Unit = perform(Fetch.post(
+  def invite
+    (
+      group: Long,
+      invitee: Invitee,
+      answered: InviteResult => Unit = _ => (),
+      refused: String => Unit = _ => (),
+    )
+    : Unit = sending(Fetch.post(
     s"/api/groups/$group/invitations",
-    body = Invitee(username),
-  ))
+    body = invitee,
+  )):
+    case Outcome.Answered(response) => decode[InviteResult](response.data).fold(
+        _ => refused(wording.unreachable),
+        answered,
+      )
+    case Outcome.Refused(reason) => refused(reason)
+    case Outcome.Unreachable(_)  => refused(wording.unreachable)
+
+  /**
+    * Takes a group out of another, or withdraws its invitation to it, for
+    * someone who may change either.
+    *
+    * @param group
+    *   The identifier of the group it is a member of or invited to.
+    *
+    * @param member
+    *   The identifier of the member group.
+    */
+  def removeGroup(group: Long, member: Long): Unit =
+    perform(Fetch.delete(s"/api/groups/$group/member-groups/$member"))
+
+  /**
+    * Accepts an invitation for a group the signed-in user may change, making it
+    * a member of the other.
+    *
+    * @param invitation
+    *   The identifier of the invitation.
+    */
+  def acceptGroup(invitation: Long): Unit =
+    perform(Fetch.post(s"/api/group-invitations/$invitation/accept"))
+
+  /**
+    * Declines an invitation for a group the signed-in user may change, deleting
+    * it.
+    *
+    * @param invitation
+    *   The identifier of the invitation.
+    */
+  def declineGroup(invitation: Long): Unit =
+    perform(Fetch.post(s"/api/group-invitations/$invitation/decline"))
 
   /**
     * Removes a member from a group, cancels their invitation, or declines their
@@ -301,10 +351,6 @@ final class GroupsState
   /** Discards the last error. */
   def clearError(): Unit = errorVar.set(None)
 
-  private def update
-    (group: Long, details: GroupDetails)
-    : EventStream[Response] = Fetch.put(s"/api/groups/$group", body = details)
-
   private def listed[X : Decoder](url: String): Signal[List[X]] = userId
     .flatMapSwitch:
       case None    => Val(List.empty[X])
@@ -331,32 +377,42 @@ final class GroupsState
     )
     : Unit =
     errorVar.set(None)
-    Outcome.tracked(auth.outcome(request), pendingVar): outcome =>
-      outcome match
-        case Outcome.Answered(_)     => errorVar.set(None)
-        case Outcome.Refused(reason) =>
-          errorVar.set(Some(reason))
-          refused(reason)
-          // Not a refusal, so `refused` is not called.
-        case Outcome.Unreachable(_) => errorVar.set(Some(wording.unreachable))
-      refresh()
+    sending(request):
+      case Outcome.Answered(_)     => errorVar.set(None)
+      case Outcome.Refused(reason) =>
+        errorVar.set(Some(reason))
+        refused(reason)
+        // Not a refusal, so `refused` is not called.
+      case Outcome.Unreachable(_) => errorVar.set(Some(wording.unreachable))
+
+  /** Sends a command, hands its outcome over, then refetches every list. */
+  private def sending
+    (request: EventStream[Response])
+    (handle: Outcome => Unit)
+    : Unit = Outcome.tracked(auth.outcome(request), pendingVar): outcome =>
+    handle(outcome)
+    refresh()
 
 object GroupsState:
 
   /**
-    * Nests a flat group list, siblings ordered by name. A group whose parent is
-    * missing, or which a cycle would bury, is put at the top level, so that no
+    * Nests a flat group list, each group beneath every listed group it is a
+    * member of, siblings ordered by name. A group that is a member of none of
+    * them, or which a cycle would bury, is put at the top level, so that no
     * group is lost.
     */
   private[client] def nest(groups: List[ManagedGroup]): List[GroupTree] =
     val ordered = groups.sortBy(_.group.name)
     val known   = ordered.map(_.group.id).toSet
+    val outer   = ordered.map(view =>
+      view -> view.memberOf.map(_.id).filter(known).distinct,
+    )
     plant(
-      ordered.groupBy(_.group.parentId),
-    )(ordered.filterNot(_.group.parentId.exists(known)) ++ ordered)
+      outer.flatMap((view, above) => above.map(_ -> view)).groupMap(_._1)(_._2),
+    )(outer.collect { case (view, Nil) => view } ++ ordered)
 
   private def plant
-    (children: Map[Option[Long], List[ManagedGroup]])
+    (children: Map[Long, List[ManagedGroup]])
     (roots: List[ManagedGroup])
     : List[GroupTree] = roots
     .foldLeft((List.empty[GroupTree], Set.empty[Long])):
@@ -369,24 +425,25 @@ object GroupsState:
 
   // Skips enclosing groups, so that a cycle cannot recurse forever.
   private def grow
-    (children: Map[Option[Long], List[ManagedGroup]])
+    (children: Map[Long, List[ManagedGroup]])
     (view: ManagedGroup, enclosing: Set[Long])
     : GroupTree = GroupTree(
     view,
     children
-      .getOrElse(Some(view.group.id), List.empty)
+      .getOrElse(view.group.id, List.empty)
       .filterNot(child => enclosing(child.group.id))
       .map(grow(children)(_, enclosing + view.group.id)),
   )
 
 /**
-  * A group in the nested view, with the groups inside it.
+  * A group in the nested view, with the groups inside it. A group that is a
+  * member of several groups is in the tree of each.
   *
   * @param view
   *   The group as its managers see it.
   *
   * @param children
-  *   The groups nested directly inside this one, ordered by name.
+  *   The listed groups that are directly members of this one, ordered by name.
   */
 final case class GroupTree
   (
