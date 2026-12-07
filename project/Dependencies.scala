@@ -5,7 +5,7 @@ object Dependencies:
 
   object V:
 
-    val tapir           = "1.14.1"
+    val tapir           = "1.14.2"
     val circe           = "0.14.17"
     val catsEffect      = "3.7.1"
     val slick           = "3.6.1"
@@ -15,7 +15,7 @@ object Dependencies:
     val munitCatsEffect = "2.2.1"
     val sttpClient      = "3.11.0"
     val angusMail       = "2.0.5"
-    val greenMail       = "2.1.15"
+    val greenMail       = "2.1.17"
 
   lazy val tapir = libraryDependencies ++= Seq(
     "com.softwaremill.sttp.tapir" %% "tapir-core"       % V.tapir,
