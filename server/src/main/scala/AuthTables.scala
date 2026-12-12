@@ -5,7 +5,7 @@ import com.alecdorrington.hecate.model.{
   Access, Grant, Group, LinkTarget, Resource, Subject, User,
 }
 import java.util.Locale
-import slick.jdbc.{JdbcCapabilities, JdbcProfile}
+import slick.jdbc.{JdbcCapabilities, JdbcProfile, MySQLProfile}
 import slick.jdbc.meta.MTable
 
 /**
@@ -460,13 +460,13 @@ final class AuthTables
     *
     *   - Grants named their holder by `principal_kind` and `principal_id`, with
     *     the kind `person` for a user: the columns are renamed `subject_kind`
-    *     and `subject_id`, and the kind rewritten `user`.
+    *     and `subject_id`, their index `grants_subject`, and the kind rewritten
+    *     `user`.
     *   - Groups nested inside another, by the `parent_id` of [[Groups]], are
     *     made members of it instead (see [[MemberGroups]]), and the column
     *     cleared.
     */
-  def createIfNotExists: DBIO[Unit] = MTable
-    .getTables
+  def createIfNotExists: DBIO[Unit] = tablesHere
     .flatMap: held =>
       val names = held.map(_.name.name.toLowerCase(Locale.ROOT)).toSet
       DBIO.seq(createMissing(names)*)
@@ -474,19 +474,33 @@ final class AuthTables
 
   /**
     * Renames the grants' `principal_kind` and `principal_id` columns, if they
-    * have them, and rewrites the kind `person` as `user`. The rewrite runs
-    * apart from the renaming, so that it is not lost where a database commits
-    * each change of a table's shape at once.
+    * have them, and their index, and rewrites the kind `person` as `user`. Each
+    * step checks for itself, as a database may commit each change of a table's
+    * shape at once, and stop between them.
     */
   private def renameSubjects: DBIO[Unit] =
-    val table = grants.baseTableRow.tableName
+    val table                            = grants.baseTableRow.tableName
+    val index                            = s"${ prefix }grants_subject"
+    def rename(from: String, to: String) = columnsOf(table).flatMap(held =>
+      if held(from) then renameColumn(table, from, to).map(_ => ())
+      else DBIO.unit,
+    )
     for
-      held <- columnsOf(table)
+      _    <- rename("principal_kind", "subject_kind")
+      _    <- rename("principal_id", "subject_id")
+      held <- indexesOf(table)
       _    <-
-        if held("principal_kind") then
+        if held(s"${ prefix }grants_principal".toLowerCase(Locale.ROOT)) then
           DBIO.seq(
-            renameColumn(table, "principal_kind", "subject_kind"),
-            renameColumn(table, "principal_id", "subject_id"),
+            dropIndex(table, s"${ prefix }grants_principal"),
+            if held(index.toLowerCase(Locale.ROOT)) then DBIO.unit
+            else
+              createIndex(
+                table,
+                index,
+                "subject_kind",
+                "subject_id",
+              ),
           )
         else DBIO.unit
       _ <- grants
@@ -495,21 +509,66 @@ final class AuthTables
         .update(Subject.userKind)
     yield ()
 
+  /**
+    * The tables of the connection's own catalog and schema, so that a table of
+    * the same name elsewhere in the database is never mistaken for one of ours.
+    */
+  private def tablesHere: DBIO[Vector[MTable]] =
+    for
+      (catalog, schema) <- SimpleDBIO(context =>
+        (
+          Option(context.connection.getCatalog),
+          Option(context.connection.getSchema),
+        ),
+      )
+      found <- MTable.getTables
+    yield found.filter(meta =>
+      catalog.forall(c => meta.name.catalog.forall(_.equalsIgnoreCase(c))) &&
+      schema.forall(s => meta.name.schema.forall(_.equalsIgnoreCase(s))),
+    )
+
   /** The lower-case names of a table's columns, or none if it is missing. */
-  private def columnsOf(table: String): DBIO[Set[String]] = MTable
-    .getTables
-    .flatMap(found =>
+  private def columnsOf(table: String): DBIO[Set[String]] = tablesHere.flatMap(
+    found =>
       found.find(_.name.name.equalsIgnoreCase(table)) match
         case Some(meta) =>
           meta.getColumns.map(_.map(_.name.toLowerCase(Locale.ROOT)).toSet)
         case None => DBIO.successful(Set.empty),
-    )
+  )
+
+  /** The lower-case names of a table's indexes, or none if it is missing. */
+  private def indexesOf(table: String): DBIO[Set[String]] = tablesHere.flatMap(
+    found =>
+      found.find(_.name.name.equalsIgnoreCase(table)) match
+        case Some(meta) => meta
+            .getIndexInfo()
+            .map(_.flatMap(_.indexName).map(_.toLowerCase(Locale.ROOT)).toSet)
+        case None => DBIO.successful(Set.empty),
+  )
 
   private def renameColumn(table: String, from: String, to: String) =
     val quoted = profile.quoteIdentifier
     sqlu"ALTER TABLE #${ quoted(table) } RENAME COLUMN #${ quoted(
         from,
       ) } TO #${ quoted(to) }"
+
+  // MySQL names the table an index belongs to; the others name the index alone.
+  private def dropIndex(table: String, index: String) =
+    val quoted = profile.quoteIdentifier
+    profile match
+      case _: MySQLProfile =>
+        sqlu"DROP INDEX #${ quoted(index) } ON #${ quoted(table) }"
+      case _ => sqlu"DROP INDEX #${ quoted(index) }"
+
+  private def createIndex
+    (
+      table: String,
+      index: String,
+      columns: String*,
+    ) =
+    val quoted = profile.quoteIdentifier
+    val listed = columns.map(quoted).mkString(", ")
+    sqlu"CREATE INDEX #${ quoted(index) } ON #${ quoted(table) } (#$listed)"
 
   /**
     * Makes every group still nested by `parent_id` a member of its parent,

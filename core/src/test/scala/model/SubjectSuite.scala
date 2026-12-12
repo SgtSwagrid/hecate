@@ -42,3 +42,15 @@ class SubjectSuite extends FunSuite:
       decode[Subject]("""{"kind":"robot","id":1}""").isLeft,
       "an unknown kind decoded to something",
     )
+
+  test("a user is managed through their account, a group through itself"):
+    assertEquals(
+      Subject.User(4).resource,
+      Some(Resource.user(4)),
+    )
+    assertEquals(
+      Subject.Group(4).resource,
+      Some(Resource.group(4)),
+    )
+    // Nobody manages the system.
+    assertEquals(Subject.System.resource, None)

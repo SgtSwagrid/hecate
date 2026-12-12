@@ -92,6 +92,12 @@ one database. Pass `prefix` if its tables need to sit in a namespace of their ow
 That prefix becomes part of the table names, so it must be a constant of your own choosing
 rather than anything a request carries.
 
+`createIfNotExists` also brings tables made by an earlier version to the current shape, once:
+each upgrade recognises the old shape from the database's metadata and leaves a table already
+upgraded alone. An upgrade may rename or rebuild the library's own tables, so stop every
+instance running the earlier version before starting the new one, and update any SQL or views
+of your own that read them. The release notes name each upgrade.
+
 The stores expect `READ COMMITTED` or stricter, and use `SELECT … FOR UPDATE` where the
 profile has it, to serialise the changes that no table constraint can (see *Groups* below).
 On SQLite, which has neither, one writer at a time makes the locks unnecessary, so the
@@ -118,7 +124,7 @@ myEndpoint
 
 An endpoint of your own that carries the library's model imports its Tapir schemas from
 `hecate-tapir`'s `Schemas.given`, rather than deriving its own, and names a subject in a path
-with `Subjects.path` (`person/7`, `group/7`, `system/0`).
+with `Subjects.path` (`user/7`, `group/7`, `system/0`).
 
 ### Serving it without Tapir
 
@@ -293,7 +299,7 @@ Inviting a username that does not exist is reported as such. That discloses whet
 account exists, and is a deliberate trade so that someone inviting a list of names knows
 which they typed wrongly.
 
-`POST /api/groups/{group}/invitations` takes an `Invitee` (a person by username, or a group by
+`POST /api/groups/{group}/invitations` takes an `Invitee` (a user by username, or a group by
 id) and answers an `InviteResult`: whom it invited, by name, and its `InviteStatus`, `Invited`
 (an invitation awaits them), `Joined` (in at once) or `Member` (already in, nothing changed), so
 that the inviter can be told which.
@@ -760,7 +766,7 @@ ask again who is signed in whenever one is refused.
 | `POST`   | `/api/accounts/{account}/release`       | Stop managing an account.                 |
 | `DELETE` | `/api/accounts/{account}`               | Delete an account you manage.             |
 | `GET`    | `/api/groups`                           | List the groups you manage, and who is in them. |
-| `GET`    | `/api/subjects`                       | List whom you act as.                     |
+| `GET`    | `/api/subjects`                         | List whom you act as.                     |
 | `GET`    | `/api/groups/mine`                      | List groups you are in, with members.     |
 | `GET`    | `/api/groups/joinable`                  | List the groups you may ask to join.      |
 | `POST`   | `/api/groups`                           | Create a group.                           |
@@ -788,8 +794,8 @@ ask again who is signed in whenever one is refused.
 | `POST`   | `/api/invite-links/{code}/follow`       | Follow an invite link.                    |
 | `POST`   | `/api/invite-links/{code}/welcome`      | Follow an invite link as a new guest.     |
 | `GET`    | `/api/{kind}/{id}/grants`              | List who holds a resource you own.        |
-| `PUT`    | `/api/{kind}/{id}/grants/{person|group|system}/{id}` | Grant someone access.   |
-| `DELETE` | `/api/{kind}/{id}/grants/{person|group|system}/{id}` | Withdraw someone's access. |
+| `PUT`    | `/api/{kind}/{id}/grants/{user|group|system}/{id}` | Grant someone access.   |
+| `DELETE` | `/api/{kind}/{id}/grants/{user|group|system}/{id}` | Withdraw someone's access. |
 | `GET`    | `/api/{kind}/{id}/invite-link`         | See a resource's invite link.             |
 | `PUT`    | `/api/{kind}/{id}/invite-link`         | Give a resource an invite link.           |
 | `POST`   | `/api/{kind}/{id}/invite-link`         | Replace a resource's invite link.         |
