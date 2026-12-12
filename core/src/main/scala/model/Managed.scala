@@ -4,21 +4,6 @@ package model
 import io.circe.Codec
 
 /**
-  * Someone who manages an account: a subject holding a grant over it
-  * ([[Resource.user]]), and how far.
-  *
-  * @param subject
-  *   The user, group or system holding the grant, with its name.
-  *
-  * @param access
-  *   The access held: [[Access.View]] to see the account, [[Access.Edit]] to
-  *   rename it, set its password, suspend it and answer its invitations, and
-  *   [[Access.Own]] to delete it, release it and choose who manages it.
-  */
-final case class Manager(subject: NamedSubject, access: Access)
-  derives Codec.AsObject
-
-/**
   * A password someone other than its user set for their account, which its user
   * is always shown, so that nobody can set one unseen.
   *
@@ -59,7 +44,8 @@ final case class PasswordSet
   *   choose their own, which they must before signing in.
   *
   * @param managers
-  *   Everyone holding a grant over the account, owners first.
+  *   Everyone holding a grant over the account, named, each with the access it
+  *   holds, owners first.
   *
   * @param invitations
   *   The invitations to groups awaiting the account's answer, which anyone who
@@ -71,7 +57,7 @@ final case class ManagedAccount
     access: Access,
     suspended: Boolean,
     temporaryPassword: Boolean,
-    managers: List[Manager],
+    managers: List[Permitted[NamedSubject]],
     invitations: List[Invitation] = List.empty,
   )
   derives Codec.AsObject
@@ -135,11 +121,3 @@ final case class CreatedAccount(user: User, password: String)
   *   The username it is to sign in with.
   */
 final case class UsernameChange(username: String) derives Codec.AsObject
-
-/**
-  * A password set for an account by someone who manages it.
-  *
-  * @param password
-  *   The new password.
-  */
-final case class PasswordSetting(password: String) derives Codec.AsObject

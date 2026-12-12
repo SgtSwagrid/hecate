@@ -2,8 +2,8 @@ package com.alecdorrington.hecate
 package tapir
 
 import com.alecdorrington.hecate.model.{
-  AccountCreation, CreatedAccount, ManagedAccount, Manager, PasswordSet,
-  PasswordSetting, User, UsernameChange,
+  AccountCreation, CreatedAccount, ManagedAccount, NamedSubject, Password,
+  PasswordSet, Permitted, User, UsernameChange,
 }
 import com.alecdorrington.hecate.tapir.Schemas.given
 import sttp.tapir.*
@@ -49,11 +49,11 @@ object AccountApi:
     * An endpoint that lists whoever manages the signed-in user's own account,
     * none for an account its user manages alone.
     */
-  val managers: AuthApi.Secured[Unit, List[Manager]] = AuthApi
+  val managers: AuthApi.Secured[Unit, List[Permitted[NamedSubject]]] = AuthApi
     .secured
     .get
     .in("api" / "auth" / "managers")
-    .out(jsonBody[List[Manager]])
+    .out(jsonBody[List[Permitted[NamedSubject]]])
 
   /**
     * An endpoint that lists the passwords anyone else set for the signed-in
@@ -77,11 +77,11 @@ object AccountApi:
     * An endpoint that sets an account's password, signing out every session of
     * it.
     */
-  val setPassword: AuthApi.Secured[(Long, PasswordSetting), Unit] = AuthApi
+  val setPassword: AuthApi.Secured[(Long, Password), Unit] = AuthApi
     .secured
     .put
     .in(account / "password")
-    .in(jsonBody[PasswordSetting])
+    .in(jsonBody[Password])
 
   /**
     * An endpoint that suspends an account, signing out every session of it and

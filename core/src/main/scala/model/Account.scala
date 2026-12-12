@@ -37,13 +37,14 @@ final case class PasswordReplacement
   derives Codec.AsObject
 
 /**
-  * A password given again to confirm a consequential request, such as deleting
-  * an account.
+  * A password sent alone: the signed-in user's, given again to confirm a
+  * consequential request such as deleting their account, or a new one that
+  * someone who manages an account sets for it.
   *
   * @param password
-  *   The signed-in user's password. Not read for a guest, who has none.
+  *   The password. A guest's own is not read, as they have none.
   */
-final case class PasswordCheck(password: String) derives Codec.AsObject
+final case class Password(password: String) derives Codec.AsObject
 
 /**
   * A request to regain an account with one of its recovery codes.

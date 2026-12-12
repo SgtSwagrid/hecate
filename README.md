@@ -96,7 +96,8 @@ rather than anything a request carries.
 each upgrade recognises the old shape from the database's metadata and leaves a table already
 upgraded alone. An upgrade may rename or rebuild the library's own tables, so stop every
 instance running the earlier version before starting the new one, and update any SQL or views
-of your own that read them. The release notes name each upgrade.
+of your own that read them. The release notes name each upgrade. On SQLite, upgrades that drop a
+column need SQLite 3.35 or later.
 
 The stores expect `READ COMMITTED` or stricter, and use `SELECT … FOR UPDATE` where the
 profile has it, to serialise the changes that no table constraint can (see *Groups* below).
@@ -289,7 +290,9 @@ completes it:
 
 Asking to join a group you are invited to accepts the invitation, and inviting someone who
 has asked admits them, since both sides have then agreed. Declining either deletes it, and
-either side may ask again; leaving a group just ends the membership.
+either side may ask again. `DELETE /api/groups/{group}/members/{kind}/{id}` ends a membership,
+or withdraws an invitation or request: for the group's managers, and for the member themself,
+or whoever may change the member (the managers of a member group or of a person's account).
 
 Changes to who is in, invited to or asking to join a group lock that group's row first
 (`SELECT … FOR UPDATE`), so a double-clicked invite or two tabs accepting at once cannot
@@ -309,31 +312,31 @@ that the inviter can be told which.
 A group may be a *member* of other groups, and of as many as it likes: a team may be a member of
 its department and of a club as well. Its members, and those of every group within it, then
 belong to each of those groups through it. There is no other nesting: a group has no parent, only
-the groups it is a member of. A group joins as a person does, with both sides agreeing:
+the groups it is a member of. A group joins as a user does, through the same requests, with both
+sides agreeing:
 
 - A manager of the other group invites it (`Invitee.Group(id)`), naming only a group they can
   see: one they hold some access over, belong to, or may ask to join. Inviting a group they may
   change too joins it at once.
-- Anyone who may change the invited group (`Edit`) accepts or declines it
-  (`GET /api/group-invitations`, a `GroupInvitation` each, and `POST
-  /api/group-invitations/{id}/accept` or `/decline`).
-- The managers of either group may end it (`DELETE /api/groups/{group}/member-groups/{member}`),
+- Anyone who may change the invited group (`Edit`) sees the invitation among their own
+  (`GET /api/invitations`, its `invitee` naming the group) and accepts or declines it.
+- The managers of either group may end it (`DELETE /api/groups/{group}/members/group/{id}`),
   which also withdraws a pending invitation.
 
 A group may also be made already in place: `GroupDetails.memberOf` names the groups a new group
 is a member of from the start, each of which its creator must be able to change
 (`ParentGroupMissing` otherwise).
 
-`ManagedGroup` lists a group's `memberGroups`, `invitedGroups` and the groups it is a member of
-(`memberOf`), all by name alone: the other group's managers see that the group is in theirs, not
-who is in it. No group is ever within itself, so an invitation that would put one inside itself,
+A group's `members` and `invitees` are `NamedSubject`s, users and groups alike, and
+`ManagedGroup` also lists the groups it is a member of (`memberOf`), each by name alone: the
+other group's managers and members see that the group is in theirs, not who is in it. No group is ever within itself, so an invitation that would put one inside itself,
 directly or through others, is refused (`GroupInsideItself`), also when it is accepted after the
 groups changed and when several are made at once. Deleting a group ends its memberships and
 invitations either way.
 
-Databases made by versions that nested groups through a `parent_id` column keep that column,
-unused: `AuthTables.createIfNotExists` turns each group's parent into a membership of it, once,
-and clears it.
+Databases made by versions that nested groups through a `parent_id` column, or that kept
+groups' memberships and invitations in tables of their own, are brought over by
+`AuthTables.createIfNotExists`: each parent becomes a membership, and the column is dropped.
 
 ### Invite links
 
@@ -637,8 +640,7 @@ asks again, through the endpoints that check what they may see, so telling them 
 GroupService(groups, affected = {
   case Affected.Groups(Audience.People(ids), _) => tellEach(ids)
   case Affected.Groups(Audience.Everyone, _)    => tellEveryone
-  case Affected.Invited(invitation, _, invitee) => alert(invitee, invitation)
-  case Affected.GroupInvited(invitation, _, _, answerers) =>
+  case Affected.Invited(invitation, _, _, answerers) =>
     answerers.foreach(alert(_, invitation))
   case Affected.Grants(resource, formerly)      => tellWhoeverSees(resource, formerly)
   case Affected.Account(user)                   => tellEach(Set(user))
@@ -648,8 +650,9 @@ GroupService(groups, affected = {
 `Affected.Invited` is the one report that says what happened: an invitation sent, beside the
 change to the group's members, for a host that tells people they were invited (with a
 notification, say). It is reported only when an invitation is made, never when inviting someone
-already invited or a member changes nothing, or enrols the inviter or an applicant at once.
-`Affected.GroupInvited` is its counterpart for a group invited, naming everyone who may answer it.
+already invited or a member changes nothing, or enrols the inviter or an applicant at once. It
+names the invitee, a user or a group, and everyone who may answer it: the user and whoever manages
+their account, or whoever may change the group.
 A change to a group's membership in another concerns everyone who sees anything of either, and
 everyone within the member group, who now belongs to the other or no longer does.
 
@@ -777,18 +780,13 @@ ask again who is signed in whenever one is refused.
 | `POST`   | `/api/groups/{group}/invite-link`       | Replace a group's invite link.            |
 | `DELETE` | `/api/groups/{group}/invite-link`       | Turn off a group's invite link.           |
 | `POST`   | `/api/groups/{group}/invitations`       | Invite a user or a group.                 |
-| `DELETE` | `/api/groups/{group}/member-groups/{member}` | End a group's membership of another, or its invitation. |
-| `GET`    | `/api/group-invitations`                | List the invitations sent to groups you manage. |
-| `POST`   | `/api/group-invitations/{invitation}/accept`  | Accept an invitation for a group.   |
-| `POST`   | `/api/group-invitations/{invitation}/decline` | Decline an invitation for a group.  |
 | `PUT`    | `/api/groups/{group}/members/{member}`  | Admit someone who asked to join.          |
-| `DELETE` | `/api/groups/{group}/members/{member}`  | Remove a member, or cancel or decline.    |
+| `DELETE` | `/api/groups/{group}/members/{kind}/{id}` | Remove a member, leave, or cancel or decline. |
 | `PUT`    | `/api/groups/{group}/membership`        | Join a group you manage.                  |
-| `DELETE` | `/api/groups/{group}/membership`        | Leave a group yourself.                   |
 | `PUT`    | `/api/groups/{group}/request`           | Ask to join a group.                      |
 | `DELETE` | `/api/groups/{group}/request`           | Withdraw a request to join.               |
-| `GET`    | `/api/invitations`                      | List the invitations sent to you.         |
-| `POST`   | `/api/invitations/{invitation}/accept`  | Accept an invitation, yours or an account's you manage. |
+| `GET`    | `/api/invitations`                      | List the invitations you may answer.      |
+| `POST`   | `/api/invitations/{invitation}/accept`  | Accept an invitation, for yourself, an account or a group you manage. |
 | `POST`   | `/api/invitations/{invitation}/decline` | Decline an invitation, likewise.          |
 | `GET`    | `/api/invite-links/{code}`              | See where an invite link leads.           |
 | `POST`   | `/api/invite-links/{code}/follow`       | Follow an invite link.                    |

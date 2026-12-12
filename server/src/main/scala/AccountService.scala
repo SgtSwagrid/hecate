@@ -7,8 +7,9 @@ import cats.effect.syntax.all.*
 import cats.syntax.all.*
 import com.alecdorrington.hecate.api.Protocol
 import com.alecdorrington.hecate.model.{
-  Access, AccountCreation, AuthRefusal, CreatedAccount, Grant, ManagedAccount,
-  Manager, PasswordSet, PasswordSetting, Resource, Subject, User, UsernameChange,
+  Access, AccountCreation, AuthRefusal, CreatedAccount, Gated, Grant,
+  ManagedAccount, NamedSubject, Password, PasswordSet, Permitted, Resource,
+  Subject, User, UsernameChange,
 }
 import java.security.SecureRandom
 import scala.util.{Failure, Success}
@@ -128,7 +129,7 @@ final class AccountService
             .map(invitation =>
               // Who sent it is shown only to those who may answer it.
               if levels(row.id).includes(Access.Edit) then invitation
-              else invitation.copy(inviter = None),
+              else invitation.copy(inviter = Gated.Withheld),
             ),
         ),
       )
@@ -145,15 +146,16 @@ final class AccountService
     *   An answer with the managers, owners first, or a refusal; none for an
     *   account its user manages alone.
     */
-  def managers(user: User): Answer[List[Manager]] = failures.attempt(db.run(
-    groups
-      .managersAt(
-        Resource.userKind,
-        Seq(user.id),
-        Access.View,
-      )
-      .map(_.getOrElse(user.id, List.empty)),
-  ))
+  def managers(user: User): Answer[List[Permitted[NamedSubject]]] = failures
+    .attempt(db.run(
+      groups
+        .managersAt(
+          Resource.userKind,
+          Seq(user.id),
+          Access.View,
+        )
+        .map(_.getOrElse(user.id, List.empty)),
+    ))
 
   /**
     * Lists the passwords anyone else set for a user's own account, newest
@@ -313,7 +315,7 @@ final class AccountService
     (
       user: User,
       account: Long,
-      setting: PasswordSetting,
+      setting: Password,
     )
     : Answer[Unit] = failures
     .attemptRefusable(checked(policy.passwordProblem(setting.password))(

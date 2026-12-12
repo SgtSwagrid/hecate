@@ -5,9 +5,9 @@ import Fixtures.{cheap, enrol}
 import cats.effect.{IO, Ref}
 import com.alecdorrington.hecate.model.{
   Access, AccountCreation, AuthRefusal, CreatedAccount, Credentials, Gated,
-  GroupDetails, Manager, NamedSubject, NewAccount, PasswordChange,
-  PasswordReplacement, PasswordSet, PasswordSetting, Recovery, Resource,
-  Subject, User, UsernameChange,
+  GroupDetails, Invitee, NamedSubject, NewAccount, Password, PasswordChange,
+  PasswordReplacement, PasswordSet, Permitted, Recovery, Resource, Subject,
+  User, UsernameChange,
 }
 import munit.CatsEffectSuite
 import slick.dbio.DBIO
@@ -58,13 +58,13 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         assertEquals(
           listed.map(_.flatMap(_.managers)),
-          Right(List.fill(2)(Manager(
+          Right(List.fill(2)(Permitted(
             NamedSubject(Subject.User(coach.id), Some("coach")),
             Access.Own,
           ))),
         )
         assertEquals(
-          inside.flatMap(_.members).map(_.username).toSet,
+          inside.flatMap(_.members).flatMap(_.name).toSet,
           Set("Ada", "Ben"),
         )
         // Each must first choose a password of its own.
@@ -229,11 +229,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
           "given-pass-1",
           "her-own-pass",
         )
-        _ <- service.setPassword(
-          coach,
-          ada.id,
-          PasswordSetting("given-pass-2"),
-        )
+        _ <- service.setPassword(coach, ada.id, Password("given-pass-2"))
         // Whoever signs in with it replaces it, and the record says so.
         _ <- replace(
           auth,
@@ -356,15 +352,11 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         clash   <- service.rename(coach, ada.id, UsernameChange("HELPER"))
         renamed <- service.rename(coach, ada.id, UsernameChange("Ada L"))
         _       <- reported
-        set     <- service.setPassword(
-          coach,
-          ada.id,
-          PasswordSetting("new-secret"),
-        )
-        told   <- reported
-        ended  <- auth.current(Some(session.get))
-        theirs <- auth.signIn(Credentials("ada l", "new-secret"))
-        reused <- auth.replacePassword(
+        set     <- service.setPassword(coach, ada.id, Password("new-secret"))
+        told    <- reported
+        ended   <- auth.current(Some(session.get))
+        theirs  <- auth.signIn(Credentials("ada l", "new-secret"))
+        reused  <- auth.replacePassword(
           PasswordReplacement("ada l", "new-secret", "new-secret"),
         )
         again <- replace(
@@ -471,7 +463,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         club   <- groups.create(other.id, GroupDetails("Club"))
         mine   <- groups.create(coach.id, GroupDetails("Mine"))
-        _      <- groups.invite(other.id, club.id, "Ada")
+        _      <- groups.invite(other.id, club.id, Invitee.User("Ada"))
         listed <- service.list(coach)
         seen   <- service.list(viewer)
         waiting = listed.toOption.get.head.invitations
@@ -480,9 +472,15 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         taken   <- groupService.accept(coach, waiting.head.id)
         told    <- reported
         // Inviting an account one may change into a group one may change joins.
-        _       <- groups.invite(coach.id, mine.id, "Ada")
+        _       <- groups.invite(coach.id, mine.id, Invitee.User("Ada"))
         joined  <- groups.memberships(ada.id)
         pending <- groups.invitations(ada.id)
+        // Whoever may change the account takes it out of a group, too.
+        barred <- groupService.remove(stranger, club.id, Subject.User(ada.id))
+        // Seeing the account is not enough to take it out.
+        viewed <- groupService.remove(viewer, club.id, Subject.User(ada.id))
+        out    <- groupService.remove(coach, club.id, Subject.User(ada.id))
+        left   <- groups.memberships(ada.id)
       yield
         assertEquals(
           waiting.map(_.group.name),
@@ -490,12 +488,12 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         assertEquals(
           waiting.map(_.inviter),
-          List(Some(other)),
+          List(Gated.Shown(other)),
         )
         // Who sent it is the answerers' alone.
         assertEquals(
           seen.map(_.flatMap(_.invitations.map(_.inviter))),
-          Right(List(None)),
+          Right(List(Gated.Withheld)),
         )
         assertEquals(
           refused,
@@ -509,6 +507,13 @@ class ManagedAccountsSuite extends CatsEffectSuite:
           Set("Team of coach", "Club", "Mine"),
         )
         assertEquals(pending, List.empty)
+        assertEquals(barred, Left(AuthRefusal.GroupMissing))
+        assertEquals(viewed, Left(AuthRefusal.GroupMissing))
+        assertEquals(out, Right(()))
+        assertEquals(
+          left.map(_.group.name).toSet,
+          Set("Team of coach", "Mine"),
+        )
 
   test("the person keeps their password, but deletion is the managers'"):
     served("own"): world =>
@@ -544,7 +549,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         assertEquals(
           managers.map(
-            _.map(manager => (manager.subject.subject, manager.access)),
+            _.map(manager => (manager.value.subject, manager.access)),
           ),
           Right(List(
             Subject.User(coach.id)  -> Access.Own,

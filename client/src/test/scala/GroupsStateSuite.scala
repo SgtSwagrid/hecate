@@ -1,7 +1,9 @@
 package com.alecdorrington.hecate
 package client
 
-import com.alecdorrington.hecate.model.{Access, Group, ManagedGroup, User}
+import com.alecdorrington.hecate.model.{
+  Access, Group, ManagedGroup, NamedSubject, Subject, User,
+}
 import munit.FunSuite
 
 class GroupsStateSuite extends FunSuite:
@@ -119,7 +121,7 @@ class GroupsStateSuite extends FunSuite:
     ))
     // Invitees are never counted as members.
     assertEquals(
-      forest.find(_.view.group.id == 1).get.members.map(_.username),
+      forest.find(_.view.group.id == 1).get.members.flatMap(_.name),
       List("alice", "bob"),
     )
 
@@ -141,9 +143,14 @@ object GroupsStateSuite:
     : ManagedGroup = ManagedGroup(
     Group(id, name),
     Access.Own,
-    members,
-    invitees,
+    members.map(named),
+    invitees.map(named),
     memberOf = List(parent, alsoIn).filter(_ != 0).map(Group(_, "Outer")),
+  )
+
+  private def named(user: User): NamedSubject = NamedSubject(
+    Subject.User(user.id),
+    Some(user.username),
   )
 
   private def names(forest: List[GroupTree]): List[String] =

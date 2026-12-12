@@ -5,7 +5,7 @@ import Fixtures.{enrol, grant, reach, register}
 import TestDb.tables.profile.api.*
 import cats.effect.IO
 import com.alecdorrington.hecate.model.{
-  Access, Grant, GroupDetails, Resource, Subject,
+  Access, Grant, GroupDetails, Invitee, Resource, Subject,
 }
 import munit.CatsEffectSuite
 
@@ -245,12 +245,20 @@ class GrantStoreSuite extends CatsEffectSuite:
             Subject.Group(team.id),
             Access.View,
           )
-          _        <- groups.invite(owner.id, team.id, employee.username)
+          _ <- groups.invite(
+            owner.id,
+            team.id,
+            Invitee.User(employee.username),
+          )
           pending  <- permissions.access(employee.id, document)
           invited  <- groups.invitations(employee.id)
           _        <- groups.decline(employee.id, invited.head.id)
           declined <- permissions.access(employee.id, document)
-          _        <- groups.invite(owner.id, team.id, employee.username)
+          _        <- groups.invite(
+            owner.id,
+            team.id,
+            Invitee.User(employee.username),
+          )
           again    <- groups.invitations(employee.id)
           _        <- groups.accept(employee.id, again.head.id)
           accepted <- permissions.access(employee.id, document)

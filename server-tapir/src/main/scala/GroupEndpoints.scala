@@ -37,10 +37,6 @@ final class GroupEndpoints
   lazy val joinable: ServerEndpoint[Any, IO] =
     auth.served(GroupApi.joinable)(user => _ => groups.joinable(user))
 
-  /** The server endpoint for [[GroupApi.leave]]. */
-  lazy val leave: ServerEndpoint[Any, IO] =
-    auth.served(GroupApi.leave)(user => group => groups.leave(user, group))
-
   /** The server endpoint for [[GroupApi.join]]. */
   lazy val join: ServerEndpoint[Any, IO] =
     auth.served(GroupApi.join)(user => group => groups.join(user, group))
@@ -97,7 +93,7 @@ final class GroupEndpoints
 
   /** The server endpoint for [[GroupApi.remove]]. */
   lazy val remove: ServerEndpoint[Any, IO] = auth.served(GroupApi.remove)(
-    user => (group, person) => groups.remove(user, group, person),
+    user => (group, member) => groups.remove(user, group, member),
   )
 
   /** The server endpoint for [[GroupApi.invitations]]. */
@@ -114,33 +110,12 @@ final class GroupEndpoints
     user => invitation => groups.decline(user, invitation),
   )
 
-  /** The server endpoint for [[GroupApi.removeGroup]]. */
-  lazy val removeGroup: ServerEndpoint[Any, IO] = auth.served(
-    GroupApi.removeGroup,
-  )(user => (group, member) => groups.removeGroup(user, group, member))
-
-  /** The server endpoint for [[GroupApi.groupInvitations]]. */
-  lazy val groupInvitations: ServerEndpoint[Any, IO] = auth.served(
-    GroupApi.groupInvitations,
-  )(user => _ => groups.groupInvitations(user))
-
-  /** The server endpoint for [[GroupApi.acceptGroup]]. */
-  lazy val acceptGroup: ServerEndpoint[Any, IO] = auth.served(
-    GroupApi.acceptGroup,
-  )(user => invitation => groups.acceptGroup(user, invitation))
-
-  /** The server endpoint for [[GroupApi.declineGroup]]. */
-  lazy val declineGroup: ServerEndpoint[Any, IO] = auth.served(
-    GroupApi.declineGroup,
-  )(user => invitation => groups.declineGroup(user, invitation))
-
   /** The endpoints to serve. */
   lazy val api: List[ServerEndpoint[Any, IO]] = List(
     list,
     subjects,
     mine,
     joinable,
-    leave,
     join,
     request,
     withdraw,
@@ -157,8 +132,4 @@ final class GroupEndpoints
     invitations,
     accept,
     decline,
-    removeGroup,
-    groupInvitations,
-    acceptGroup,
-    declineGroup,
   )

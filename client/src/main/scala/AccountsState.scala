@@ -3,8 +3,8 @@ package client
 
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  AccountCreation, CreatedAccount, ManagedAccount, Manager, PasswordSet,
-  PasswordSetting, UsernameChange,
+  AccountCreation, CreatedAccount, ManagedAccount, NamedSubject, Password,
+  PasswordSet, Permitted, UsernameChange,
 }
 import com.raquo.laminar.api.L.*
 import io.circe.Decoder
@@ -50,7 +50,8 @@ final class AccountsState
     * Whoever manages the signed-in user's own account, owners first; none for
     * an account they manage alone.
     */
-  val managers: Signal[List[Manager]] = listed[Manager]("/api/auth/managers")
+  val managers: Signal[List[Permitted[NamedSubject]]] =
+    listed[Permitted[NamedSubject]]("/api/auth/managers")
 
   /**
     * The passwords anyone else set for the signed-in user's own account, newest
@@ -137,7 +138,7 @@ final class AccountsState
     Some(account),
     Fetch.put(
       s"/api/accounts/$account/password",
-      body = PasswordSetting(password),
+      body = Password(password),
     ),
   )(_ => set())
 

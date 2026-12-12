@@ -3,7 +3,8 @@ package server
 
 import cats.effect.IO
 import com.alecdorrington.hecate.model.{
-  Access, Credentials, Grant, Invitation, Resource, Subject, User,
+  Access, Credentials, Grant, Invitation, Invitee, NamedSubject, Resource,
+  Subject, User,
 }
 
 object Fixtures:
@@ -31,7 +32,19 @@ object Fixtures:
     )
     : IO[Invitation] = groups
     .invitations(user.id)
-    .map(_.find(_.group.id == group).get)
+    .map(
+      _.find(invitation =>
+          invitation.group.id == group &&
+          invitation.invitee.subject == Subject.User(user.id),
+        )
+        .get,
+    )
+
+  /** The given user, named as a member or invitee is. */
+  def named(user: User): NamedSubject = NamedSubject(
+    Subject.User(user.id),
+    Some(user.username),
+  )
 
   def enrol
     (
@@ -42,7 +55,11 @@ object Fixtures:
     )
     : IO[Unit] =
     for
-      _    <- groups.invite(owner.id, group, member.username)
+      _ <- groups.invite(
+        owner.id,
+        group,
+        Invitee.User(member.username),
+      )
       sent <- invitationTo(groups, member, group)
       _    <- groups.accept(member.id, sent.id)
     yield ()
