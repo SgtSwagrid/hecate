@@ -194,7 +194,6 @@ object AccountStoreSuite:
           db,
           users,
           groups,
-          grants,
           cascade(grants),
         ),
         db,

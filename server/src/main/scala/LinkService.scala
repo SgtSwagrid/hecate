@@ -25,10 +25,8 @@ import slick.dbio.DBIO
   *   The store of links.
   *
   * @param groups
-  *   The store of groups.
-  *
-  * @param grants
-  *   The store of grants.
+  *   The store of groups, whose grants ([[GroupStore.grants]]) this resolves
+  *   access through.
   *
   * @param db
   *   The database the stores use.
@@ -63,7 +61,6 @@ final class LinkService
   (
     links: LinkStore,
     groups: GroupStore,
-    grants: GrantStore,
     db: Transactor,
     resources: Resource => DBIO[Option[String]] = _ => DBIO.successful(None),
     report: Throwable => IO[Unit] = error => Console[IO].printStackTrace(error),
@@ -73,6 +70,10 @@ final class LinkService
     guests: Option[AuthService] = None,
     strangerGuesses: Int = 100,
   ):
+
+  // The grants groups are managed by, so that every check agrees on whom a
+  // user acts as, the system included.
+  private val grants = groups.grants
 
   private val failures = Failures(report)
 

@@ -20,14 +20,12 @@ import slick.dbio.DBIO
   * row first, through `resources`, so that two owners giving up ownership at
   * once cannot each see the other still holding it.
   *
-  * @param grants
-  *   The store of grants.
-  *
   * @param links
   *   The store of invite links.
   *
   * @param groups
-  *   The store of groups.
+  *   The store of groups, whose grants ([[GroupStore.grants]]) this resolves
+  *   access through.
   *
   * @param db
   *   The database the stores use.
@@ -48,7 +46,6 @@ import slick.dbio.DBIO
   */
 final class SharingService
   (
-    grants: GrantStore,
     links: LinkStore,
     groups: GroupStore,
     db: Transactor,
@@ -57,6 +54,10 @@ final class SharingService
     report: Throwable => IO[Unit] = error => Console[IO].printStackTrace(error),
     affected: Affected => IO[Unit] = _ => IO.unit,
   ):
+
+  // The grants groups are managed by, so that every check agrees on whom a
+  // user acts as, the system included.
+  private val grants = groups.grants
 
   private val failures = Failures(report)
 

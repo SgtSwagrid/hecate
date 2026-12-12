@@ -738,7 +738,6 @@ object ManagedAccountsSuite:
       db,
       users,
       groups,
-      grants,
       _ => DBIO.unit,
     )
 
@@ -754,7 +753,6 @@ object ManagedAccountsSuite:
       db,
       users,
       groups,
-      grants,
       Some(accounts),
       policy,
       affected = tell,
@@ -763,7 +761,6 @@ object ManagedAccountsSuite:
     val groupService: GroupService = GroupService(groups, affected = tell)
 
     val sharing: SharingService = SharingService(
-      grants,
       LinkStore(TestDb.tables),
       groups,
       db,

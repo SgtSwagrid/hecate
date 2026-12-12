@@ -5,7 +5,7 @@ import com.alecdorrington.hecate.model.Subject
 import sttp.tapir.*
 
 /** How a subject appears in a path, as in `user/7`, `group/7` or `system/0`. */
-object Subjects:
+object SubjectPaths:
 
   /**
     * The path segments naming a subject.

@@ -395,7 +395,6 @@ object OwnershipSuite:
       db,
       users,
       groups,
-      grants,
       _ => DBIO.unit,
     )
 

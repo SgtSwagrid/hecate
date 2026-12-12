@@ -6,11 +6,12 @@ import com.alecdorrington.hecate.model.Subject
 import slick.dbio.DBIO
 
 /**
-  * The subjects users act as: each user themself, every group they belong to,
-  * directly or through groups that are members of other groups, and the system
-  * ([[Subject.System]]) for its operators. Every other store and service works
-  * out a user's subjects here ([[subjectsOf]]), and expands subjects back into
-  * the users they reach here ([[usersOf]]), so that both always agree.
+  * A resolver of the subjects users act as: each user themself, every group
+  * they belong to, directly or through groups that are members of other groups,
+  * and the system ([[Subject.System]]) for its operators. Every other store and
+  * service works out a user's subjects here ([[subjectsOf]]), and expands
+  * subjects back into the users they reach here ([[usersOf]]), so that both
+  * always agree.
   *
   * A group's members belong to every group enclosing it, and never the reverse.
   * Every walk over groups visits each group once, so that it ends whatever the

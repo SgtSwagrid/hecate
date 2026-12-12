@@ -145,7 +145,7 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   `LinkApi`, `SharingApi.of(segment)` per kind of resource), and `Schemas`, public so that a host's own
   endpoints carrying the model import them rather than derive their own (the hand-written codecs' shapes, as
   `Subject`'s and `Gated`'s, are described only here), whose schemas bound text as `Protocol` does;
-  `Subjects.path` is a subject in a path.
+  `SubjectPaths.path` is a subject in a path.
 - `server-tapir` (`com.alecdorrington.hecate.server.tapir`) - the services served as those endpoints: `AuthEndpoints`
   (with `authenticate`, the security logic of every endpoint built on `AuthApi.secured`, and the wording every refusal
   is written in), `GroupEndpoints`, `LinkEndpoints` and `SharingEndpoints`. Only `tapir` and `server-tapir` depend on Tapir: keep it

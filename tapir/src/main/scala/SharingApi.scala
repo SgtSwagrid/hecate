@@ -63,8 +63,8 @@ object SharingApi:
     val inviteLink = "api" / segment / path[Long]("id") / "invite-link"
     Endpoints(
       AuthApi.secured.get.in(grants).out(jsonBody[List[Grant]]),
-      AuthApi.secured.put.in(grants / Subjects.path).in(jsonBody[Access]),
-      AuthApi.secured.delete.in(grants / Subjects.path),
+      AuthApi.secured.put.in(grants / SubjectPaths.path).in(jsonBody[Access]),
+      AuthApi.secured.delete.in(grants / SubjectPaths.path),
       AuthApi.secured.get.in(inviteLink).out(jsonBody[Option[InviteLink]]),
       AuthApi
         .secured

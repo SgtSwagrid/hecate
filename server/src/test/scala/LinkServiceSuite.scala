@@ -360,7 +360,6 @@ object LinkServiceSuite:
         LinkService(
           LinkStore(TestDb.tables),
           GroupStore(TestDb.tables, db),
-          GrantStore(TestDb.tables, db),
           db,
           resource => DBIO.successful(names.get(resource)),
           guesses = guesses,

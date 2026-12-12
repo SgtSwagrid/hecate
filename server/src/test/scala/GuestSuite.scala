@@ -226,7 +226,6 @@ object GuestSuite:
         db,
         users,
         groups,
-        grants,
         (_: Seq[Subject]) => DBIO.unit,
       )
       check(World(

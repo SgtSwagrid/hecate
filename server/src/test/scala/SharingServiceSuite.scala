@@ -354,7 +354,6 @@ object SharingServiceSuite:
             db,
             groups,
             SharingService(
-              grants,
               LinkStore(TestDb.tables),
               groups,
               db,

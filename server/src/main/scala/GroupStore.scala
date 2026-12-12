@@ -1173,8 +1173,8 @@ final class GroupStore
 
   /**
     * Removes a user from the groups for their account's deletion: the groups it
-    * takes with it ([[soleGroupsOf]]), their memberships, invitations and
-    * requests, and every invite link they made.
+    * takes with it ([[GrantStore.soleGroupsOf]]), their memberships,
+    * invitations and requests, and every invite link they made.
     */
   private[server] def forget(user: Long, doomed: Seq[Long]): DBIO[Unit] =
     for

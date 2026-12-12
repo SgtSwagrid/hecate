@@ -78,7 +78,7 @@ val grants = GrantStore(tables, db) // Whom each user acts as, and what that let
 val store  = GroupStore(tables, db, grants)
 val auth   = AuthService(UserStore(tables, db))
 val groups = GroupService(store)
-val links  = LinkService(LinkStore(tables), store, grants, db)
+val links  = LinkService(LinkStore(tables), store, db)
 
 // On startup, alongside your own schema creation:
 db.run(tables.createIfNotExists)
@@ -127,7 +127,7 @@ myEndpoint
 
 An endpoint of your own that carries the library's model imports its Tapir schemas from
 `hecate-tapir`'s `Schemas.given`, rather than deriving its own, and names a subject in a path
-with `Subjects.path` (`user/7`, `group/7`, `system/0`).
+with `SubjectPaths.path` (`user/7`, `group/7`, `system/0`).
 
 ### Serving it without Tapir
 
@@ -254,7 +254,7 @@ meanwhile. `GroupStore.named` is that hook with groups added: pass it, not your 
 
 ```scala
 val groups = GroupStore(tables, db, grants, cascade, resources)
-LinkService(links, groups, grants, db, groups.named)
+LinkService(links, groups, db, groups.named)
 ```
 
 ### The system
@@ -363,7 +363,7 @@ A resource's owners manage its link through `SharingService` (see *Sharing* belo
 to something deleted meanwhile:
 
 ```scala
-LinkService(links, groups, grants, db, resources = {
+LinkService(links, groups, db, resources = {
   case Resource("document", id) => documents.filter(_.id === id).forUpdate.map(_.title).result.headOption
   case _                        => DBIO.successful(None)
 })
@@ -383,7 +383,7 @@ without a link that leads somewhere.
 
 ```scala
 val auth  = AuthService(users, AuthPolicy(guests = true))
-val links = LinkService(store, groups, grants, db, resources, guests = Some(auth))
+val links = LinkService(store, groups, db, resources, guests = Some(auth))
 ```
 
 A guest's username is the name they gave, numbered where somebody has it already (`Sam 2`,
@@ -500,9 +500,8 @@ somebody can still open it.
 It is off unless the host application passes an `AccountStore`:
 
 ```scala
-val grants   = GrantStore(tables, db)
-val groups   = GroupStore(tables, db, grants, cascade)
-val accounts = AccountStore(tables, db, users, groups, grants, cascade)
+val groups   = GroupStore(tables, db, grants, cascade) // The one `grants` of your wiring.
+val accounts = AccountStore(tables, db, users, groups, cascade)
 val auth     = AuthService(users, accounts = Some(accounts))
 
 // One cascade for both: a deleted group, or a deleted user and the groups deleted with them.
@@ -572,7 +571,7 @@ once too, as you agree for both sides. A username taken, or given twice, is refu
 (`UsernamesTaken`).
 
 ```scala
-val accountService = AccountService(tables, db, users, groups, grants, Some(accounts))
+val accountService = AccountService(tables, db, users, groups, Some(accounts))
 val accountEndpoints = AccountEndpoints(accountService, served).api ++
   SharingEndpoints(sharing, Resource.userKind, SharingApi.of("accounts"), served).grants
 ```
@@ -586,8 +585,11 @@ A grant gives a `Subject` (a `User`, a `Group` or the `System`) one level of `Ac
 `Resource`: `View`, `Edit` or `Own`, each including those below it. Resources are named in
 your application's terms, as a kind and an identifier, so the library never knows what they are.
 
+Use the one `GrantStore` your `GroupStore` was given (`groups.grants`): every service resolves
+access through it, so that all agree on whom each user acts as, the system included.
+
 ```scala
-val grants = GrantStore(tables, db)
+val grants = groups.grants
 
 // In the transaction that creates the thing, so that it is never left without an owner:
 grants.grant(Grant(Resource("document", id), Subject.User(creator), Access.Own))
@@ -617,7 +619,7 @@ whoever deleted it. Serve it once per kind of resource, beneath that kind's own 
 group's grants alone, as its link is `GroupApi`'s:
 
 ```scala
-val sharing = SharingService(grants, LinkStore(tables), groups, db, groups.named)
+val sharing = SharingService(LinkStore(tables), groups, db, groups.named)
 
 val sharingEndpoints = SharingEndpoints(sharing, "document", SharingApi.of("documents"), served).api
 val groupManagers    = SharingEndpoints(sharing, Resource.groupKind, SharingApi.of("groups"), served).grants
@@ -631,7 +633,7 @@ derives access of its own, pass it as `access`, so that a resource its user may 
 reported to them as missing:
 
 ```scala
-SharingService(grants, links, groups, db, resources, access = Some(myAccess))
+SharingService(links, groups, db, resources, access = Some(myAccess))
 ```
 
 ### Telling people what changed

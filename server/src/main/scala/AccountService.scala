@@ -45,10 +45,8 @@ import slick.dbio.DBIO
   *   The store of users.
   *
   * @param groups
-  *   The store of groups.
-  *
-  * @param grants
-  *   The store of grants.
+  *   The store of groups, whose grants ([[GroupStore.grants]]) this resolves
+  *   access through.
   *
   * @param accounts
   *   The store that deletes accounts, or `None` to refuse deletion, as for
@@ -70,12 +68,15 @@ final class AccountService
     db: Transactor,
     users: UserStore,
     groups: GroupStore,
-    grants: GrantStore,
     accounts: Option[AccountStore] = None,
     policy: AuthPolicy = AuthPolicy(),
     report: Throwable => IO[Unit] = error => Console[IO].printStackTrace(error),
     affected: Affected => IO[Unit] = _ => IO.unit,
   ):
+
+  // The grants groups are managed by, so that every check agrees on whom a
+  // user acts as, the system included.
+  private val grants = groups.grants
 
   import tables.profile.api.*
 
