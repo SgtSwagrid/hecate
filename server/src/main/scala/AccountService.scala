@@ -22,13 +22,16 @@ import slick.dbio.DBIO
   * through [[SharingService]] as any resource's are ([[ResourceKind.User]]):
   * [[Action.View]] to see it, [[Action.Edit]] to rename it, set its password,
   * suspend it and answer its invitations (see [[GroupStore.accept]]), and
-  * [[Action.Delete]] to delete or release it. To anyone who may not take the
-  * action asked for, an account is missing.
+  * [[Action.Delete]] to delete it. To anyone who may not take the action asked
+  * for, an account is missing.
   *
-  * Its user's own powers over it come from being signed in as it, never from a
-  * grant, so nobody manages their own account through this service
-  * ([[AuthRefusal.ManagingSelf]]); they keep their password their own, but may
-  * not delete a managed account themselves. Nothing here signs anyone in as
+  * A user owns their own account from the start, and it is *managed* while
+  * someone else holds a grant over it; it is released by its owners making its
+  * user its owner again and withdrawing their own grants. Its user keeps their
+  * password their own, and does through [[AuthService]] what they do to their
+  * account by being signed in as it, so nobody manages their own account
+  * through this service ([[AuthRefusal.ManagingSelf]]), which would let them
+  * set their password without the old one. Nothing here signs anyone in as
   * anyone else.
   *
   * Every change locks the account's user's row first, as sharing it does
@@ -107,7 +110,7 @@ final class AccountService
     */
   def list(user: User): Answer[List[ManagedAccount]] = failures.attempt(db.run(
     for
-      held <- grants.actionsOverAt(user.id, Resource.userKind)
+      held <- grants.actionsOverAt(user.id, Resource.userKind).map(_ - user.id)
       ids = held.keys.toSeq
       rows <- ifAny(ids)(Seq.empty[UserRow]): wanted =>
         tables.users.filter(_.id inSet wanted).sortBy(_.usernameKey).result
@@ -122,7 +125,11 @@ final class AccountService
           held(row.id),
           suspended(row.id),
           temporary(row.id),
-          managers.getOrElse(row.id, List.empty),
+          managers
+            .getOrElse(row.id, List.empty)
+            .filterNot(manager =>
+              manager.value.subject == Subject.User(row.id),
+            ),
           invitations
             .getOrElse(row.id, List.empty)
             .map(invitation =>
@@ -142,8 +149,8 @@ final class AccountService
     *   The signed-in user.
     *
     * @return
-    *   An answer with the managers, owners first, or a refusal; none for an
-    *   account its user manages alone.
+    *   An answer with the managers but the user, owners first, or a refusal;
+    *   none for an account its user manages alone.
     */
   def managers(user: User): Answer[List[Permitted[NamedSubject]]] = failures
     .attempt(db.run(
@@ -153,7 +160,10 @@ final class AccountService
           Seq(user.id),
           Action.View,
         )
-        .map(_.getOrElse(user.id, List.empty)),
+        .map(
+          _.getOrElse(user.id, List.empty)
+            .filterNot(_.value.subject == Subject.User(user.id)),
+        ),
     ))
 
   /**
@@ -372,36 +382,6 @@ final class AccountService
         tellNow(Affected.Account(account)) *> tell(accountAffects(account)),
       ),
     )
-
-  /**
-    * Releases an account the user owns: withdraws every grant over it and lifts
-    * any suspension, so that its user alone manages it again.
-    *
-    * @param user
-    *   The signed-in user.
-    *
-    * @param account
-    *   The identifier of the account's user.
-    *
-    * @return
-    *   An answer with nothing, or a refusal.
-    */
-  def release(user: User, account: Long): Answer[Unit] = failures
-    .attempt(db.run(
-      managing(user.id, account, Action.Delete)(
-        grants
-          .holding(Resource.user(account))
-          .flatMap(formerly => grants.release(account).map(_ => formerly)),
-      ).transactionally,
-    ))
-    .flatTap(
-      _.toOption
-        .traverse_(formerly =>
-          tellNow(Affected.Accounts(formerly + account)) *>
-            tellNow(Affected.Account(account)),
-        ),
-    )
-    .map(_.void)
 
   /**
     * Deletes an account the user owns, and everything that belongs to it, as

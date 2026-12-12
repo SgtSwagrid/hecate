@@ -57,11 +57,6 @@ final class AccountEndpoints
     user => (account, suspended) => accounts.suspend(user, account, suspended),
   )
 
-  /** The server endpoint for [[AccountApi.release]]. */
-  lazy val release: ServerEndpoint[Any, IO] = auth.served(AccountApi.release)(
-    user => account => accounts.release(user, account),
-  )
-
   /** The server endpoint for [[AccountApi.delete]]. */
   lazy val delete: ServerEndpoint[Any, IO] = auth.served(AccountApi.delete)(
     user => account => accounts.delete(user, account),
@@ -76,6 +71,5 @@ final class AccountEndpoints
     rename,
     setPassword,
     suspend,
-    release,
     delete,
   )

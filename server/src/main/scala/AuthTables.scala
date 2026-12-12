@@ -417,6 +417,7 @@ final class AuthTables
       rebuildInvitations,
       carryNestingOver,
       renameRoles,
+      ownAccounts,
     ))
 
   /**
@@ -480,6 +481,36 @@ final class AuthTables
         inviteLinks.filter(_.role === level).map(_.role).update(Some(role.name)),
       ))
     yield ()
+
+  /**
+    * Makes each user nobody owns the owner of their own account, as every user
+    * registered before accounts were owned is: nobody held a grant over their
+    * account, as nobody managed it. A managed account has an owner already, and
+    * stays without its user's.
+    */
+  private def ownAccounts: DBIO[Unit] =
+    val owner   = Role.Owner.name
+    val unowned = users
+      .filterNot(user =>
+        grants
+          .filter(grant =>
+            grant.resourceKind === Resource.userKind &&
+            grant.resourceId === user.id && grant.role === owner,
+          )
+          .exists,
+      )
+      .map(_.id)
+    unowned
+      .result
+      .flatMap(ids =>
+        (grants ++= ids.map(id =>
+          GrantRow.of(Grant(
+            Resource.user(id),
+            Subject.User(id),
+            Role.Owner,
+          )),
+        )).unit,
+      )
 
   /**
     * Makes the memberships table again with its members' kinds, if it names
@@ -1094,8 +1125,8 @@ final case class SentMailRow
   )
 
 /**
-  * A stored suspension of an account, deleted when it is lifted, released or
-  * deleted.
+  * A stored suspension of an account, deleted when it is lifted, when nobody
+  * manages the account any more, or with the account.
   *
   * @param userId
   *   The identifier of the suspended account's user.

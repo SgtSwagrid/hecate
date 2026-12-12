@@ -2,13 +2,17 @@ package com.alecdorrington.hecate
 package server
 
 import cats.effect.IO
-import com.alecdorrington.hecate.model.{AuthRefusal, Resource, Subject}
+import com.alecdorrington.hecate.model.{
+  Action, AuthRefusal, Grant, Resource, Role, Subject,
+}
 import slick.dbio.DBIO
 
 /**
   * A deleter of user accounts and everything that belongs to them: sessions,
   * recovery codes, the groups they alone own, memberships, invitations, grants
-  * and the host's own rows, all in one transaction.
+  * and the host's own rows, all in one transaction. Each account the user alone
+  * owned but their own passes to its own user, so that nobody is left managed
+  * by an account that is gone.
   *
   * @param tables
   *   The tables the accounts are stored in.
@@ -49,7 +53,7 @@ final class AccountStore
     *
     * Fails with an [[AuthProblem]], deleting nothing, while the user together
     * with the groups their account takes ([[GrantStore.soleGroupsOf]]) are the
-    * only owners of a resource other than those groups (see
+    * only owners of a resource other than those groups and accounts (see
     * [[GrantStore.ownedSolelyBy]]). A group someone else owns too survives. The
     * user's row is locked first, as [[GrantStore.grant]] locks it too, so a
     * concurrent grant to the user either commits first and is withdrawn, or
@@ -63,10 +67,9 @@ final class AccountStore
     .void
 
   /**
-    * Deletes an account at its own user's request, as [[delete]] does, unless
-    * anyone manages it (holds a grant over [[Resource.user]]): deleting a
-    * managed account is its managers' alone, and is refused as
-    * [[AuthRefusal.AccountManaged]].
+    * Deletes an account at its own user's request, as [[delete]] does, if they
+    * may delete it ([[Action.Delete]] over [[Resource.user]]), as they may
+    * while they own it; else it is refused as [[AuthRefusal.AccountManaged]].
     *
     * @param user
     *   The identifier of the user to delete.
@@ -75,13 +78,12 @@ final class AccountStore
     .run(
       deleting(user)(
         grants
-          .granted(Resource.user(user))
-          .flatMap(held =>
-            refuseUnless(
-              held.isEmpty,
-              AuthRefusal.AccountManaged,
-            ),
+          .mayAt(
+            user,
+            Resource.user(user),
+            Action.Delete,
           )
+          .flatMap(refuseUnless(_, AuthRefusal.AccountManaged))
           .map(_ => Option.empty[Unit]),
       ).transactionally,
     )
@@ -110,13 +112,44 @@ final class AccountStore
     for
       doomed <- grants.soleGroupsOf(user)
       _      <- cascade(Seq(Subject.User(user)))
-      _ <- refuseOrphans(Subject.User(user) +: doomed.map(Subject.Group(_)))
+      leaving = Subject.User(user) +: doomed.map(Subject.Group(_))
+      _ <- handBack(user, leaving)
+      _ <- refuseOrphans(leaving)
       _ <- forget(user, doomed)
     yield ()
 
+  /**
+    * Makes each account the leaving subjects alone own, but the user's own, its
+    * user's again: their owner, and unsuspended once nobody else manages it.
+    * Each account's row is locked first, as every change to an account is.
+    */
+  private def handBack(user: Long, leaving: Seq[Subject]): DBIO[Unit] = grants
+    .ownedSolelyBy(leaving)
+    .map(_.filter(owned => owned.kind == Resource.userKind && owned.id != user))
+    .flatMap(accounts =>
+      DBIO.seq(
+        accounts
+          .sortBy(_.id)
+          .map(account =>
+            for
+              _ <- tables.lockUser(account.id)
+              _ <- grants.grant(Grant(
+                account,
+                Subject.User(account.id),
+                Role.Owner,
+              ))
+              _ <- DBIO.seq(leaving.map(grants.revoke(account, _))*)
+              _ <- grants.liftUnlessManaged(account.id)
+            yield (),
+          )*,
+      ),
+    )
+
   private def refuseOrphans(doomed: Seq[Subject]): DBIO[Unit] = grants
     .ownedSolelyBy(doomed)
-    .map(_.filterNot(_.kind == Resource.groupKind))
+    .map(_.filterNot(owned =>
+      owned.kind == Resource.groupKind || owned.kind == Resource.userKind,
+    ))
     .flatMap(orphaned =>
       refuseUnless(
         orphaned.isEmpty,

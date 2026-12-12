@@ -540,9 +540,25 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         selfDelete <- auth.deleteAccount(ada, "ada-secret-2")
         managers   <- service.managers(ada)
         editDelete <- service.delete(helper, ada.id)
-        released   <- service.release(coach, ada.id)
-        after      <- service.managers(ada)
-        free       <- auth.deleteAccount(ada, "ada-secret-2")
+        // Released by making Ada its owner, and its managers stepping down.
+        released <- sharing.grant(
+          coach,
+          Resource.user(ada.id),
+          Subject.User(ada.id),
+          Role.Owner,
+        )
+        _ <- sharing.revoke(
+          coach,
+          Resource.user(ada.id),
+          Subject.User(helper.id),
+        )
+        _ <- sharing.revoke(
+          coach,
+          Resource.user(ada.id),
+          Subject.User(coach.id),
+        )
+        after <- service.managers(ada)
+        free  <- auth.deleteAccount(ada, "ada-secret-2")
       yield
         assert(changed.isRight)
         assertEquals(
@@ -586,7 +602,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         assertEquals(listed, Right(List.empty))
         assertEquals(held, List.empty)
 
-  test("nobody manages their own account, even through a group"):
+  test("a user owns their own account, but manages it only as themselves"):
     served("self"): world =>
       import world.*
       for
@@ -620,17 +636,15 @@ class ManagedAccountsSuite extends CatsEffectSuite:
           Role.Viewer,
         )
       yield
-        assertEquals(own, None)
+        assertEquals(own, Some(Role.Owner))
         assertEquals(theirs, Some(Role.Owner))
         assertEquals(listed, Right(List.empty))
         assertEquals(
           selfEdit,
           Left(AuthRefusal.ManagingSelf),
         )
-        assertEquals(
-          selfMade,
-          Left(AuthRefusal.ManagingSelf),
-        )
+        // Granting oneself what one holds changes nothing, and is no harm.
+        assertEquals(selfMade, Right(()))
         assertEquals(
           linked.map(_ => ()),
           Left(AuthRefusal.ResourceMissing("user")),
@@ -667,6 +681,102 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         assert(
           told.contains(Affected.Accounts(Set(colleague.id, coach.id, ada.id))),
         )
+
+  test("a user owns their account until they give it away, then it is managed"):
+    served("owned"): world =>
+      import world.*
+      for
+        ada   <- signUp("ada")
+        coach <- signUp("coach")
+        staff <- groups.create(ada.id, GroupDetails("Staff"))
+        _     <- enrol(groups, ada, staff.id, coach)
+        own   <- grants.may(
+          ada.id,
+          Resource.user(ada.id),
+          Action.Delete,
+        )
+        // Ada hands her account to the coach, and steps down.
+        _ <- sharing.grant(
+          ada,
+          Resource.user(ada.id),
+          Subject.User(coach.id),
+          Role.Owner,
+        )
+        _ <- sharing.revoke(
+          ada,
+          Resource.user(ada.id),
+          Subject.User(ada.id),
+        )
+        managers <- service.managers(ada)
+        refused  <- auth.deleteAccount(ada, "hunter2222")
+        listed   <- service.list(coach)
+      yield
+        assert(own)
+        assertEquals(
+          managers.map(_.map(_.value.subject)),
+          Right(List(Subject.User(coach.id))),
+        )
+        assertEquals(
+          refused.map(_ => ()),
+          Left(AuthRefusal.AccountManaged),
+        )
+        assertEquals(
+          listed.map(_.map(_.user.id)),
+          Right(List(ada.id)),
+        )
+
+  test("an account its deleted manager alone owned is its user's again"):
+    served("handed-back"): world =>
+      import world.*
+      for
+        coach <- signUp("coach")
+        made  <- createIn(
+          coach,
+          NewAccount("Ada", Some("ada-secret")),
+        )
+        ada = made.toOption.get.head.user
+        _       <- service.suspend(coach, ada.id, true)
+        deleted <- accounts.delete(coach.id).attempt
+        owns    <- grants.may(
+          ada.id,
+          Resource.user(ada.id),
+          Action.Delete,
+        )
+        held  <- grants.over(Resource.user(ada.id))
+        still <- db.run(users.suspendedAmong(Seq(ada.id)))
+      yield
+        assert(deleted.isRight, deleted)
+        assert(owns)
+        assertEquals(
+          held.map(grant => grant.subject -> grant.role),
+          List(Subject.User(ada.id) -> Role.Owner),
+        )
+        assertEquals(still, Set.empty[Long])
+
+  test("releasing an account through sharing lifts its suspension"):
+    served("released"): world =>
+      import world.*
+      for
+        coach <- signUp("coach")
+        made  <- createIn(
+          coach,
+          NewAccount("Ada", Some("ada-secret")),
+        )
+        ada     = made.toOption.get.head.user
+        account = Resource.user(ada.id)
+        _ <- service.suspend(coach, ada.id, true)
+        _ <- sharing.grant(
+          coach,
+          account,
+          Subject.User(ada.id),
+          Role.Owner,
+        )
+        during <- db.run(users.suspendedAmong(Seq(ada.id)))
+        _      <- sharing.revoke(coach, account, Subject.User(coach.id))
+        after  <- db.run(users.suspendedAmong(Seq(ada.id)))
+      yield
+        assertEquals(during, Set(ada.id))
+        assertEquals(after, Set.empty[Long])
 
 object ManagedAccountsSuite:
 

@@ -384,6 +384,37 @@ class OwnershipSuite extends CatsEffectSuite:
         assertEquals(theirs, None)
         assertEquals(holders, Set(operator.id, two.id))
 
+  test("a member may address a group that runs their group, not its members"):
+    withStores("admins", Set.empty): world =>
+      import world.*
+      for
+        head   <- register(users, "head")
+        admin  <- register(users, "admin")
+        member <- register(users, "member")
+        admins <- groups.create(head.id, GroupDetails("Admins"))
+        _      <- enrol(groups, head, admins.id, admin)
+        staff  <- groups.create(head.id, GroupDetails("Staff"))
+        _      <- enrol(groups, head, staff.id, member)
+        _      <- give(
+          Resource.group(staff.id),
+          Subject.Group(admins.id),
+          Role.Editor,
+        )
+        listed  <- groups.grants.addressable(member.id)
+        runners <- groups.grants.mayAddress(member.id, Subject.Group(admins.id))
+        oneOfThem <- groups.grants.mayAddress(member.id, Subject.User(admin.id))
+      yield
+        assert(
+          listed.contains(Subject.Group(admins.id)),
+          listed,
+        )
+        assert(
+          !listed.contains(Subject.User(admin.id)),
+          listed,
+        )
+        assert(runners)
+        assert(!oneOfThem)
+
 object OwnershipSuite:
 
   /** A refusal as the store reports it, in English. */

@@ -531,17 +531,21 @@ grants over it decide who *manages* it, as they decide who manages a group, with
 - an `editor` may also `edit` it: rename it, set a new password for it, suspend it or lift its
   suspension, and accept or decline its invitations to groups (through the ordinary invitation
   endpoints);
-- an `owner` may also `delete` it or *release* it (withdraw every grant over it, so that its
-  user alone manages it again), and share it through `SharingService`, which makes transferring
-  it a matter of making someone its `owner` and withdrawing your own grant.
+- an `owner` may also `delete` it, and share it through `SharingService`, which makes
+  transferring it a matter of making someone its `owner` and withdrawing your own grant.
 
-An account is managed exactly when someone holds a grant over it. Its user's own powers over it
-come from being signed in as it, never from a grant: a grant reaching them over their own account,
-even through a group, confers nothing (`GrantStore` leaves it out), nobody may be granted
-anything over their own account (`ManagingSelf`), and nobody manages their own account through
-these endpoints. Its user keeps their password their own, changing it with the old one as before,
-and sees who manages them (`GET /api/auth/managers`); but while it is managed, deleting it, like
-renaming it, is its managers' alone (`AccountManaged`). No grant lets a manager sign in as anyone
+Every user owns their own account from the start (registering, or arriving as a guest, grants
+them `owner` over it; upgrading grants it to every earlier user whose account nobody owned), and
+an account is *managed* while someone else holds a grant over it: made for someone by
+`AccountService`, its creator owns it and its user holds nothing, or handed over by its user
+sharing it. Its managers *release* it by making its user its `owner` again and withdrawing their
+own grants; once nobody else holds anything over it, any suspension is lifted. Its user keeps
+their password their own, changing it with the old one as before, and sees who manages them
+(`GET /api/auth/managers`, which leaves them out); they delete their account only while they may
+`delete` it (`AccountManaged` otherwise), and do what they do to it by being signed in, never
+through these endpoints (`ManagingSelf`), which would let them set a password without the old
+one. When a user's account is deleted, each account they alone owned, but their own, becomes its
+user's again rather than being left without an owner. No grant lets a manager sign in as anyone
 or see their work. Only an account's own people manage it: a group is never granted anything over
 an account, nor owns one made for it, as each of its members would manage it (`SubjectMissing`).
 
@@ -726,7 +730,8 @@ deleting an account concerns everyone, as it leaves every group and grant it hel
 
 `GrantStore.addressable(user)` lists the subjects a user may give something to (a document,
 access): themselves, the system if they act for it, every group they may change (`edit`), and
-every member of those groups. Invitees are excluded, as the relation must be one the recipient
+every member of those groups, and every group that may change a group they belong to (an
+administrators' group running theirs, say, though not its members). Invitees are excluded, as the relation must be one the recipient
 consented to and can end. `GrantStore.addressersOf(user)` is the reverse: whoever may change a
 group the user belongs to, directly or through other groups.
 `GrantStore.mayAddress(user, subject)` answers the same question for one subject in
@@ -815,7 +820,6 @@ ask again who is signed in whenever one is refused.
 | `PUT`    | `/api/accounts/{account}/username`      | Rename an account you manage.             |
 | `PUT`    | `/api/accounts/{account}/password`      | Set a password for an account you manage. |
 | `PUT`    | `/api/accounts/{account}/suspended`     | Suspend an account, or lift it.           |
-| `POST`   | `/api/accounts/{account}/release`       | Stop managing an account.                 |
 | `DELETE` | `/api/accounts/{account}`               | Delete an account you manage.             |
 | `GET`    | `/api/groups`                           | List the groups you manage, and who is in them. |
 | `GET`    | `/api/subjects`                         | List whom you act as.                     |

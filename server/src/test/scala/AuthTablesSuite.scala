@@ -1,6 +1,7 @@
 package com.alecdorrington.hecate
 package server
 
+import com.alecdorrington.hecate.model.{Grant, Resource, Role, Subject}
 import munit.CatsEffectSuite
 import slick.jdbc.{H2Profile, JdbcProfile, SQLiteProfile}
 
@@ -246,6 +247,48 @@ final class AuthTablesSuite extends CatsEffectSuite:
           )
           assertEquals(linked.toSet, Set(Some("editor"), None))
           assert(!held("access"), held)
+
+  test("users of earlier versions own their accounts, unless managed"):
+    import TestDb.tables.profile.api.*
+    val tables = TestDb.tables
+    TestDb
+      .open("schema-owned-accounts")
+      .use: db =>
+        for
+          // As an earlier version stored them: nobody owned their own account,
+          // and a managed account was owned by its manager alone.
+          ids <- db.run(
+            tables.users.returning(tables.users.map(_.id)) ++= Seq(
+              UserRow(0, "Ada", Some("hash"), None),
+              UserRow(0, "Ben", Some("hash"), None),
+            ),
+          )
+          List(ada, ben) = ids.toList: @unchecked
+          _ <- db.run(
+            tables.grants += GrantRow.of(Grant(
+              Resource.user(ben),
+              Subject.User(ada),
+              Role.Owner,
+            )),
+          )
+          _      <- db.run(tables.createIfNotExists)
+          _      <- db.run(tables.createIfNotExists)
+          stored <- db.run(tables.grants.result)
+        yield assertEquals(
+          stored.flatMap(_.toGrant).toSet,
+          Set(
+            Grant(
+              Resource.user(ada),
+              Subject.User(ada),
+              Role.Owner,
+            ),
+            Grant(
+              Resource.user(ben),
+              Subject.User(ada),
+              Role.Owner,
+            ),
+          ),
+        )
 
   private def renamed(table: String, from: String, to: String) =
     import TestDb.tables.profile.api.*

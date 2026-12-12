@@ -13,10 +13,11 @@ import sttp.tapir.json.circe.*
   * Descriptions of the endpoints for accounts that others manage: an account is
   * a resource whose managers are shared through [[SharingApi]] (served as
   * `SharingApi.of("accounts")`, its grants alone) as any resource's holders
-  * are. View sees an account, Edit renames it, sets its password, suspends it
-  * and answers its invitations (through [[GroupApi.accept]] and
-  * [[GroupApi.decline]]), and Own deletes it, releases it and chooses who
-  * manages it. Nobody manages their own account.
+  * are. `view` sees an account, `edit` renames it, sets its password, suspends
+  * it and answers its invitations (through [[GroupApi.accept]] and
+  * [[GroupApi.decline]]), and `delete` deletes it; its owners share it, and
+  * release it by making its user its owner and withdrawing their own grants.
+  * Nobody manages their own account here.
   */
 object AccountApi:
 
@@ -92,15 +93,6 @@ object AccountApi:
     .put
     .in(account / "suspended")
     .in(jsonBody[Boolean])
-
-  /**
-    * An endpoint that releases an account: withdraws every grant over it, so
-    * that its user alone manages it again.
-    */
-  val release: AuthApi.Secured[Long, Unit] = AuthApi
-    .secured
-    .post
-    .in(account / "release")
 
   /** An endpoint that deletes an account and everything that belongs to it. */
   val delete: AuthApi.Secured[Long, Unit] = AuthApi.secured.delete.in(account)

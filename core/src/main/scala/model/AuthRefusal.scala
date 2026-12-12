@@ -178,14 +178,14 @@ enum AuthRefusal:
 
   /**
     * A user asked to do to their own account what only its managers may, such
-    * as deleting it.
+    * as deleting it while someone else owns it.
     */
   case AccountManaged
 
   /**
-    * Someone asked to manage their own account, or to grant a user access over
-    * their own account: their powers over it come from being signed in as it,
-    * never from a grant.
+    * Someone asked to manage their own account as its managers do, such as
+    * setting its password without the old one: what they do to their own
+    * account, they do by being signed in as it.
     */
   case ManagingSelf
 
