@@ -136,14 +136,14 @@ object ResourceKind:
     )
 
   /**
-    * Groups: a viewer sees who is in one, an editor changes that and the group
-    * itself, and an owner deletes it and shares it.
+    * The kind of groups: a viewer sees who is in one, an editor changes that
+    * and the group itself, and an owner deletes it and shares it.
     */
   val Group: ResourceKind = standard(Resource.groupKind)
 
   /**
-    * Accounts: a viewer sees one, an editor renames it, sets its password,
-    * suspends it and answers its invitations, and an owner deletes it, stops
-    * managing it, and shares it.
+    * The kind of accounts: a viewer sees one, an editor renames it, sets its
+    * password, suspends it and answers its invitations, and an owner deletes
+    * it, stops managing it, and shares it.
     */
   val User: ResourceKind = standard(Resource.userKind)

@@ -16,13 +16,13 @@ final case class Role(name: String)
 
 object Role:
 
-  /** Sees a resource. */
+  /** The role that sees a resource. */
   val Viewer: Role = Role("viewer")
 
-  /** Sees and changes a resource. */
+  /** The role that sees and changes a resource. */
   val Editor: Role = Role("editor")
 
-  /** Does anything to a resource, and shares any of it at any depth. */
+  /** The role that does anything to a resource, and shares all of it. */
   val Owner: Role = Role("owner")
 
   given Codec[Role] = Codec.from(

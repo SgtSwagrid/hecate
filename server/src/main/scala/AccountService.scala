@@ -107,8 +107,8 @@ final class AccountService
     */
   def list(user: User): Answer[List[ManagedAccount]] = failures.attempt(db.run(
     for
-      levels <- grants.actionsOverAt(user.id, Resource.userKind)
-      ids = levels.keys.toSeq
+      held <- grants.actionsOverAt(user.id, Resource.userKind)
+      ids = held.keys.toSeq
       rows <- ifAny(ids)(Seq.empty[UserRow]): wanted =>
         tables.users.filter(_.id inSet wanted).sortBy(_.usernameKey).result
       suspended   <- users.suspendedAmong(ids)
@@ -119,7 +119,7 @@ final class AccountService
       .map(row =>
         ManagedAccount(
           row.toUser,
-          levels(row.id),
+          held(row.id),
           suspended(row.id),
           temporary(row.id),
           managers.getOrElse(row.id, List.empty),
@@ -127,7 +127,7 @@ final class AccountService
             .getOrElse(row.id, List.empty)
             .map(invitation =>
               // Who sent it is shown only to those who may answer it.
-              if Action.Edit.coveredBy(levels(row.id)) then invitation
+              if Action.Edit.coveredBy(held(row.id)) then invitation
               else invitation.copy(inviter = Gated.Withheld),
             ),
         ),

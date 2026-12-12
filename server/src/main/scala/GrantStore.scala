@@ -122,9 +122,23 @@ final class GrantStore
     * @return
     *   Whether the grant's role means anything over its resource.
     */
-  def accepted(grant: Grant): Boolean = registry
-    .get(grant.resource.kind)
-    .exists(_.accepts(grant.role))
+  def accepted(grant: Grant): Boolean = accepts(grant.resource.kind, grant.role)
+
+  /**
+    * Checks whether a kind of resource is registered and accepts a role.
+    *
+    * @param kind
+    *   The name of the kind.
+    *
+    * @param role
+    *   The role.
+    *
+    * @return
+    *   Whether the role means anything over resources of the kind.
+    */
+  def accepts(kind: String, role: Role): Boolean = registry
+    .get(kind)
+    .exists(_.accepts(role))
 
   /**
     * Finds the stored grants that confer nothing, as their kind is not
@@ -160,9 +174,11 @@ final class GrantStore
     .transactionally
 
   /**
-    * Grants a subject at least the actions of the given role over a resource:
-    * nothing changes if the roles it holds there let it take them all already,
-    * and the role replaces them otherwise. Locks and fails as [[grant]] does.
+    * Grants a subject the given role over a resource unless that would take
+    * anything from it: the role replaces those it holds there only if it lets
+    * it take every action they do, and nothing changes otherwise, whether the
+    * roles held cover the role's actions already or neither covers the other.
+    * Locks and fails as [[grant]] does.
     *
     * @param granted
     *   The least grant to hold from now on.
@@ -179,7 +195,9 @@ final class GrantStore
         granted.resource.kind,
         Seq(granted.role.name),
       )
-      if want.forall(_.coveredBy(have)) then DBIO.unit else replace(granted)
+      if !want.forall(_.coveredBy(have)) && have.forall(_.coveredBy(want)) then
+        replace(granted)
+      else DBIO.unit
     .transactionally
 
   private def ensureAccepted(granted: Grant): DBIO[Unit] =
@@ -955,6 +973,26 @@ object GrantStore:
         roles.distinct.size == roles.size,
         s"Resources of kind `${ kind.name }` name a role twice.",
       )
+      kind
+        .roles
+        .flatMap(_._2)
+        .find(action => !Action.fromCode(action.code).contains(action))
+        .foreach(action =>
+          throw IllegalArgumentException(
+            s"Resources of kind `${ kind.name }` name an action that cannot " +
+              s"be read back from `${ action.code }`.",
+          ),
+        )
+      kind
+        .roles
+        .flatMap(_._2)
+        .find(action => !Action.fromCode(action.code).contains(action))
+        .foreach(action =>
+          throw IllegalArgumentException(
+            s"Resources of kind `${ kind.name }` name an action that cannot " +
+              s"be read back from `${ action.code }`.",
+          ),
+        )
       require(
         kind.owning.nonEmpty,
         s"No role owns resources of kind `${ kind.name }`.",

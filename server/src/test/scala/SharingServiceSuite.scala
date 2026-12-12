@@ -365,6 +365,9 @@ class SharingServiceSuite extends CatsEffectSuite:
         // Whoever takes no action they may share sees no grants.
         unseen <- service.list(reader, essay)
         held   <- service.list(sharer, essay)
+        // Anyone gives up their own grant, though they could not have made it.
+        _    <- service.revoke(curator, essay, curator.person)
+        left <- service.list(owner, essay)
       yield
         assertEquals(seen, Right(()))
         assertEquals(
@@ -409,6 +412,10 @@ class SharingServiceSuite extends CatsEffectSuite:
             reader.person  -> Role.Editor,
           )),
         )
+        assert(
+          left.exists(!_.exists(_.subject == curator.person)),
+          left,
+        )
 
   test("a link grants a role its maker could grant, which lets nobody share"):
     served(): world =>
@@ -418,6 +425,8 @@ class SharingServiceSuite extends CatsEffectSuite:
         _      <- grant(world.grants, world.db)(essay, owner.person, Role.Owner)
         sharer <- world.signUp("sharer")
         _ <- grant(world.grants, world.db)(essay, sharer.person, TestDb.sharer)
+        // With no link yet, a new code grants the least role sharing nothing.
+        first   <- service.relink(sharer, essay)
         sharing <- service.setLink(owner, essay, TestDb.sharer)
         editing <- service.setLink(sharer, essay, Role.Editor)
         viewing <- service.setLink(sharer, essay, Role.Viewer)
@@ -428,6 +437,7 @@ class SharingServiceSuite extends CatsEffectSuite:
         lowered  <- service.setLink(sharer, essay, Role.Viewer)
         unlinked <- service.unlink(owner, essay)
       yield
+        assertEquals(first.map(_.role), Right(Role.Viewer))
         assertEquals(
           sharing,
           Left(AuthRefusal.SharingByLink),

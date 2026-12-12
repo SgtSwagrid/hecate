@@ -17,7 +17,7 @@ import io.circe.{Codec, Decoder, Encoder}
 enum Action:
 
   /**
-    * An action a kind of resource names, such as seeing or changing it.
+    * A named action of a kind of resource, such as seeing or changing it.
     *
     * @param name
     *   The name of the action (e.g. `view`), which must never change once
@@ -26,7 +26,7 @@ enum Action:
   case Named(name: String)
 
   /**
-    * Granting another action to others.
+    * A grant of another action to others.
     *
     * @param action
     *   The action shared.
@@ -34,7 +34,7 @@ enum Action:
   case Share(action: Action)
 
   /**
-    * Granting another action to others, and the power to share it, at any
+    * A grant of another action to others, and of the power to share it, at any
     * depth: whoever holds it holds [[Share]] of the action, of that, and so on,
     * and may share this too.
     *
@@ -65,13 +65,13 @@ enum Action:
 
 object Action:
 
-  /** Seeing a resource. */
+  /** The action of seeing a resource. */
   val View: Action = Named("view")
 
-  /** Changing a resource. */
+  /** The action of changing a resource. */
   val Edit: Action = Named("edit")
 
-  /** Deleting a resource. */
+  /** The action of deleting a resource. */
   val Delete: Action = Named("delete")
 
   /**
@@ -119,9 +119,8 @@ object Action:
   )
 
   // Whether sharing `shared` at any depth covers `action`: sharing it, or
-  // sharing that, or sharing at any depth itself, and so on.
+  // sharing (at one depth or any) anything it covers already.
   private def reaches(shared: Action, action: Action): Boolean = action match
-    case Share(inner) => inner == shared || inner == ShareAll(shared) ||
-      reaches(shared, inner)
-    case ShareAll(inner) => inner == shared
+    case Share(inner)    => inner == shared || reaches(shared, inner)
+    case ShareAll(inner) => inner == shared || reaches(shared, inner)
     case Named(_)        => false

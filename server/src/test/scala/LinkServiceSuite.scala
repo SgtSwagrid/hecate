@@ -43,6 +43,26 @@ class LinkServiceSuite extends CatsEffectSuite:
           List(reader.id),
         )
 
+  test("a link granting a role its kind does not accept leads nowhere"):
+    served(): world =>
+      for
+        owner     <- world.signUp("owner")
+        reader    <- world.signUp("reader")
+        code      <- world.share(owner, Role("admin"))
+        previewed <- world.service.preview(reader, code)
+        followed  <- world.service.follow(reader, code)
+        held      <- world.roleOf(reader)
+      yield
+        assertEquals(
+          previewed.map(_ => ()),
+          Left(AuthRefusal.LinkMissing),
+        )
+        assertEquals(
+          followed.map(_ => ()),
+          Left(AuthRefusal.LinkMissing),
+        )
+        assertEquals(held, None)
+
   test("a replaced or turned-off link, or text that is no code, leads nowhere"):
     served(): world =>
       for

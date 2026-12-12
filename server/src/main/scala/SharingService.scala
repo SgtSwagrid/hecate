@@ -137,8 +137,9 @@ final class SharingService
 
   /**
     * Withdraws a subject's grant over a resource the user may share, of a role
-    * they could have granted. It asks nothing of the subject, so that a sharer
-    * may remove whoever followed the invite link.
+    * they could have granted, or their own grant, which anyone may give up. It
+    * asks nothing of the subject, so that a sharer may remove whoever followed
+    * the invite link.
     *
     * @param user
     *   The signed-in user.
@@ -159,7 +160,14 @@ final class SharingService
       subject: Subject,
     )
     : Answer[Unit] = sharing(user, resource)((kind, held) =>
-    change(kind, held, resource, subject, None),
+    change(
+      kind,
+      held,
+      resource,
+      subject,
+      None,
+      stepsDown = subject == Subject.User(user.id),
+    ),
   )
 
   /**
@@ -215,8 +223,8 @@ final class SharingService
 
   /**
     * Replaces the invite link of a resource the user may share with a new code,
-    * ending the old, and granting the same role, or [[Role.Viewer]] if it had
-    * none, if they could grant that role.
+    * ending the old, and granting the same role, or if it had none the kind's
+    * least role that lets nobody share, if they could grant that role.
     *
     * @param user
     *   The signed-in user.
@@ -231,17 +239,21 @@ final class SharingService
     SharingService.unlinkable(resource),
   )(sharing(user, resource)((kind, held) =>
     relinking(kind, held, resource)(before =>
-      val role = before.getOrElse(Role.Viewer)
-      (if kind.mayGrant(held, role) then DBIO.unit
+      val role = before
+        .orElse(kind.roles.map(_._1).find(!SharingService.lets(kind, _)))
+        .getOrElse(Role.Viewer)
+      (if SharingService.lets(kind, role) then
+         DBIO.failed(AuthProblem(AuthRefusal.SharingByLink))
+       else if kind.mayGrant(held, role) then DBIO.unit
        else DBIO.failed(AuthProblem(AuthRefusal.MayNotShare(kind.name))))
-        .andThen(
-          links
-            .renew(
-              user.id,
-              LinkTarget.Sharing(resource, role),
-            )
-            .map(InviteLink(_, role)),
-        ),
+      .andThen(
+        links
+          .renew(
+            user.id,
+            LinkTarget.Sharing(resource, role),
+          )
+          .map(InviteLink(_, role)),
+      ),
     ),
   ))
 
@@ -301,11 +313,13 @@ final class SharingService
       resource: Resource,
       subject: Subject,
       role: Option[Role],
+      stepsDown: Boolean = false,
     )
     : IO[Unit] = locking(resource)(
     for
       held <- grants.granted(resource)
       _    <- refuseUnless(
+        stepsDown ||
         held
           .filter(_.subject == subject)
           .forall(before => kind.mayGrant(sharer, before.role)),

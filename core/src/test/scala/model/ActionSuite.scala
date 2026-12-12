@@ -39,7 +39,9 @@ class ActionSuite extends FunSuite:
     // Sharing is not taking the action, nor sharing another.
     assert(!view.coveredBy(held))
     assert(!Action.Share(Action.Edit).coveredBy(held))
-    assert(!Action.ShareAll(Action.Share(view)).coveredBy(held))
+    assert(Action.ShareAll(Action.Share(view)).coveredBy(held))
+    assert(Action.Share(Action.ShareAll(Action.Share(view))).coveredBy(held))
+    assert(!Action.ShareAll(Action.Share(Action.Edit)).coveredBy(held))
 
   test("sharing once covers only itself"):
     val held = Set(view, Action.Share(view))

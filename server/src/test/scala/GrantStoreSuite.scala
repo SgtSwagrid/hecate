@@ -121,11 +121,15 @@ class GrantStoreSuite extends CatsEffectSuite:
       val essay = Resource("essay", 1)
       val one   = Subject.User(1)
       for
-        _       <- db.run(grants.raise(Grant(essay, one, TestDb.curator)))
-        _       <- db.run(grants.raise(Grant(essay, one, Role.Editor)))
-        kept    <- grants.over(essay)
-        _       <- db.run(grants.raise(Grant(essay, one, Role.Owner)))
-        raised  <- grants.over(essay)
+        _      <- db.run(grants.raise(Grant(essay, one, TestDb.curator)))
+        _      <- db.run(grants.raise(Grant(essay, one, Role.Editor)))
+        kept   <- grants.over(essay)
+        _      <- db.run(grants.raise(Grant(essay, one, Role.Owner)))
+        raised <- grants.over(essay)
+        // Neither of a sharer and an editor covers the other: nothing changes.
+        _ <- db.run(grants.grant(Grant(essay, Subject.User(2), TestDb.sharer)))
+        _ <- db.run(grants.raise(Grant(essay, Subject.User(2), Role.Editor)))
+        apart   <- grants.over(essay)
         refused <- db
           .run(grants.grant(Grant(essay, one, Role("admin"))))
           .attempt
@@ -135,6 +139,13 @@ class GrantStoreSuite extends CatsEffectSuite:
       yield
         assertEquals(kept.map(_.role), List(TestDb.curator))
         assertEquals(raised.map(_.role), List(Role.Owner))
+        assertEquals(
+          apart.map(grant => grant.subject -> grant.role).toSet,
+          Set(
+            one             -> Role.Owner,
+            Subject.User(2) -> TestDb.sharer,
+          ),
+        )
         assert(refused.isLeft, refused)
         assert(unknown.isLeft, unknown)
 

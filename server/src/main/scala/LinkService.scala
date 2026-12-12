@@ -224,9 +224,18 @@ final class LinkService
         if blocked || code.length > InviteCode.length then IO.pure(None)
         else db.run(links.find(code))
       leading <- link
-        .flatMap((row, inviter) => row.target.map(_ -> inviter))
+        .flatMap((row, inviter) => row.target.filter(usable).map(_ -> inviter))
         .fold(missed(who, now))(IO.pure)
     yield leading
+
+  /**
+    * Whether a link leads anywhere: a link granting a role its resource's kind
+    * no longer accepts, or of a kind not registered, leads nowhere.
+    */
+  private def usable(target: LinkTarget): Boolean = target match
+    case LinkTarget.Joining(_)              => true
+    case LinkTarget.Sharing(resource, role) =>
+      grants.accepts(resource.kind, role)
 
   private def missed(who: Option[Long], now: Long): IO[Nothing] = misses
     .update(tried =>

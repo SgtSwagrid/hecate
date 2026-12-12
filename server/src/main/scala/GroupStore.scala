@@ -142,8 +142,8 @@ final class GroupStore
   def managed(user: Long): IO[List[ManagedGroup]] = db.run:
     for
       acting <- subjects.subjectsAt(user)
-      levels <- grants.actionsOverOf(acting, Resource.groupKind)
-      groups <- rowsOf(levels.keys.toSeq)
+      held   <- grants.actionsOverOf(acting, Resource.groupKind)
+      groups <- rowsOf(held.keys.toSeq)
       ids = groups.map(_.id)
       enrolled <- namedIn(memberPairs, memberGroupPairs, ids)
       invited  <- namedIn(
@@ -156,7 +156,7 @@ final class GroupStore
       within     <- groupsIn(memberOfPairs, ids)
     yield groups
       .map(group =>
-        val access = levels(group.id)
+        val access = held(group.id)
         ManagedGroup(
           group.toGroup,
           access,
@@ -581,7 +581,7 @@ final class GroupStore
           held <- invitee match
             case Invitee.User(_)   => lock(Seq(group))
             case Invitee.Group(id) => lockEnclosing(group, id)
-          _     <- ensureLevel(held, user, group, Action.Edit)
+          _     <- ensureMay(held, user, group, Action.Edit)
           named <- invitee match
             case Invitee.User(typed) =>
               val username = typed.trim
@@ -655,7 +655,7 @@ final class GroupStore
     * access over it, or may ask to join it ([[maySee]]).
     */
   private def mayName(user: Long, group: GroupRow): DBIO[Boolean] =
-    levelAt(user, group.id).flatMap(level =>
+    actionsAt(user, group.id).flatMap(level =>
       if level.nonEmpty then DBIO.successful(true) else maySee(user, group),
     )
 
@@ -847,7 +847,7 @@ final class GroupStore
         held.headOption,
         AuthRefusal.GroupMissing,
       )
-      level <- levelAt(user, group)
+      level <- actionsAt(user, group)
       ready <-
         if Action.Edit.coveredBy(level) then DBIO.successful(true)
         else invitationTo(group, Subject.User(user)).exists.result
@@ -1108,7 +1108,7 @@ final class GroupStore
     untangled(
       holding((group +: inner).distinct): _ =>
         for
-          managing <- levelAt(user, group).map(Action.Edit.coveredBy)
+          managing <- actionsAt(user, group).map(Action.Edit.coveredBy)
           agreed   <-
             if managing then DBIO.successful(true)
             else consentsFor(user, member)
@@ -1206,7 +1206,7 @@ final class GroupStore
     : DBIO[Unit] =
     for
       held <- lock(Seq(group))
-      _    <- ensureLevel(held, user, group, Action.Edit)
+      _    <- ensureMay(held, user, group, Action.Edit)
       _ <- DBIO.seq(people.map(person => enrol(group, Subject.User(person)))*)
     yield ()
 
@@ -1248,14 +1248,14 @@ final class GroupStore
   private def managing[X](user: Long, group: Long)(change: DBIO[X]): IO[X] =
     holding(
       Seq(group),
-    )(held => ensureLevel(held, user, group, Action.Edit).flatMap(_ => change))
+    )(held => ensureMay(held, user, group, Action.Edit).flatMap(_ => change))
 
   /** The actions a user may take over a group, in the caller's transaction. */
-  private def levelAt(user: Long, group: Long): DBIO[Set[Action]] = subjects
+  private def actionsAt(user: Long, group: Long): DBIO[Set[Action]] = subjects
     .subjectsAt(user)
     .flatMap(grants.actionsHeld(_, Resource.group(group)))
 
-  private def ensureLevel
+  private def ensureMay
     (
       held: Seq[GroupRow],
       user: Long,
@@ -1264,7 +1264,7 @@ final class GroupStore
     )
     : DBIO[Unit] =
     if held.exists(_.id == group) then
-      levelAt(user, group).flatMap(level =>
+      actionsAt(user, group).flatMap(level =>
         refuseUnless(
           action.coveredBy(level),
           AuthRefusal.GroupMissing,
@@ -1281,7 +1281,7 @@ final class GroupStore
     )
     : DBIO[Boolean] =
     if held.exists(_.id == group) then
-      levelAt(user, group).map(Action.Edit.coveredBy)
+      actionsAt(user, group).map(Action.Edit.coveredBy)
     else DBIO.successful(false)
 
   /** A group for a new group to be a member of, which its creator changes. */
