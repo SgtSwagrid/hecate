@@ -483,19 +483,19 @@ final class AuthTables
     yield ()
 
   /**
-    * Makes each user nobody owns the owner of their own account, as every user
-    * registered before accounts were owned is: nobody held a grant over their
-    * account, as nobody managed it. A managed account has an owner already, and
-    * stays without its user's.
+    * Makes each user nobody holds anything over the owner of their own account,
+    * as every user registered before accounts were owned is: nobody held a
+    * grant over their account, as nobody managed it. An account anyone holds a
+    * grant over is left as it is, so that running this again gives no managed
+    * user their account back.
     */
   private def ownAccounts: DBIO[Unit] =
-    val owner   = Role.Owner.name
     val unowned = users
       .filterNot(user =>
         grants
           .filter(grant =>
             grant.resourceKind === Resource.userKind &&
-            grant.resourceId === user.id && grant.role === owner,
+            grant.resourceId === user.id,
           )
           .exists,
       )

@@ -530,12 +530,14 @@ grants over it decide who *manages* it, as they decide who manages a group, with
   awaiting it);
 - an `editor` may also `edit` it: rename it, set a new password for it, suspend it or lift its
   suspension, and accept or decline its invitations to groups (through the ordinary invitation
-  endpoints);
+  endpoints). Suspending it or setting its password shuts its user out, so both also need that the
+  manager could withdraw whatever its user holds over it (`MayNotShare` otherwise): an editor of an
+  account its user owns cannot lock that user out of it;
 - an `owner` may also `delete` it, and share it through `SharingService`, which makes
   transferring it a matter of making someone its `owner` and withdrawing your own grant.
 
 Every user owns their own account from the start (registering, or arriving as a guest, grants
-them `owner` over it; upgrading grants it to every earlier user whose account nobody owned), and
+them `owner` over it; upgrading grants it to every earlier user whose account nobody held anything over), and
 an account is *managed* while someone else holds a grant over it: made for someone by
 `AccountService`, its creator owns it and its user holds nothing, or handed over by its user
 sharing it. Its managers *release* it by making its user its `owner` again and withdrawing their
@@ -730,7 +732,7 @@ deleting an account concerns everyone, as it leaves every group and grant it hel
 
 `GrantStore.addressable(user)` lists the subjects a user may give something to (a document,
 access): themselves, the system if they act for it, every group they may change (`edit`), and
-every member of those groups, and every group that may change a group they belong to (an
+every member of those groups, and every group that owns a group they belong to (an
 administrators' group running theirs, say, though not its members). Invitees are excluded, as the relation must be one the recipient
 consented to and can end. `GrantStore.addressersOf(user)` is the reverse: whoever may change a
 group the user belongs to, directly or through other groups.

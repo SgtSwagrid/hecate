@@ -14,7 +14,7 @@ import slick.dbio.DBIO
 
 /**
   * Tests of accounts managed by others: created in bulk, then renamed, given
-  * passwords, suspended, released and deleted by whoever holds a grant over
+  * passwords, suspended, given away and deleted by whoever holds a grant over
   * them, while their own users keep their passwords and never manage their own
   * accounts through a grant.
   */
@@ -292,6 +292,122 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         assertEquals(deleted, Right(None))
         assertEquals(gone, None)
+
+  test("the system never manages an account, by sharing or by creation"):
+    served("no-system"): world =>
+      import world.*
+      for
+        coach <- signUp("coach")
+        staff <- groups.create(coach.id, GroupDetails("Staff"))
+        made  <- createIn(coach, NewAccount("Ada"))
+        ada = made.toOption.get.head.user
+        shared <- sharing.grant(
+          coach,
+          Resource.user(ada.id),
+          Subject.System,
+          Role.Owner,
+        )
+        owned <- service.create(
+          coach,
+          AccountCreation(
+            List(NewAccount("Ben")),
+            staff.id,
+            Some(Subject.System),
+          ),
+        )
+      yield
+        assertEquals(
+          shared,
+          Left(AuthRefusal.SubjectMissing),
+        )
+        assertEquals(
+          owned,
+          Left(AuthRefusal.SubjectMissing),
+        )
+
+  test("an editor cannot shut out a user who owns their account; an owner can"):
+    served("no-lock-out"): world =>
+      import world.*
+      for
+        ada    <- signUp("ada")
+        helper <- signUp("helper")
+        coach  <- signUp("coach")
+        account = Resource.user(ada.id)
+        _         <- grant(account, helper, Role.Editor)
+        _         <- grant(account, coach, Role.Owner)
+        suspended <- service.suspend(helper, ada.id, true)
+        set       <- service.setPassword(
+          helper,
+          ada.id,
+          Password("locked-out-1"),
+        )
+        renamed <- service.rename(helper, ada.id, UsernameChange("Ada L"))
+        still   <- db.run(users.suspendedAmong(Seq(ada.id)))
+        owners  <- service.suspend(coach, ada.id, true)
+        lifted  <- service.suspend(helper, ada.id, false)
+      yield
+        assertEquals(
+          suspended,
+          Left(AuthRefusal.MayNotShare(Resource.userKind)),
+        )
+        assertEquals(
+          set,
+          Left(AuthRefusal.MayNotShare(Resource.userKind)),
+        )
+        assert(renamed.isRight, renamed)
+        assertEquals(still, Set.empty[Long])
+        assertEquals(owners, Right(()))
+        assertEquals(lifted, Right(()))
+
+  test(
+    "a user who still owns their account deletes it, though others own it too",
+  ):
+    served("co-owned"): world =>
+      import world.*
+      for
+        ada   <- signUp("ada")
+        coach <- signUp("coach")
+        _     <- grant(
+          Resource.user(ada.id),
+          coach,
+          Role.Owner,
+        )
+        gone <- auth.deleteAccount(ada, "hunter2222")
+        left <- grants.over(Resource.user(ada.id))
+      yield
+        assert(gone.isRight, gone)
+        assertEquals(left.size, 0)
+
+  test("an account handed back stays suspended while someone still manages it"):
+    served("handed-back-managed"): world =>
+      import world.*
+      for
+        coach  <- signUp("coach")
+        helper <- signUp("helper")
+        made   <- createIn(
+          coach,
+          NewAccount("Ada", Some("ada-secret")),
+        )
+        ada = made.toOption.get.head.user
+        _ <- grant(
+          Resource.user(ada.id),
+          helper,
+          Role.Editor,
+        )
+        _       <- service.suspend(coach, ada.id, true)
+        deleted <- accounts.delete(coach.id).attempt
+        held    <- grants.over(Resource.user(ada.id))
+        still   <- db.run(users.suspendedAmong(Seq(ada.id)))
+      yield
+        assert(deleted.isRight, deleted)
+        assertEquals(
+          held.map(grant => grant.subject -> grant.role).toSet,
+          Set[(Subject, Role)](
+            Subject.User(ada.id)    -> Role.Owner,
+            Subject.User(helper.id) -> Role.Editor,
+          ),
+        )
+        assertEquals(still, Set(ada.id))
 
   test("a group never manages an account, by sharing or by creation"):
     served("no-groups"): world =>

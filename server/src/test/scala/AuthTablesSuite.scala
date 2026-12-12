@@ -261,9 +261,18 @@ final class AuthTablesSuite extends CatsEffectSuite:
             tables.users.returning(tables.users.map(_.id)) ++= Seq(
               UserRow(0, "Ada", Some("hash"), None),
               UserRow(0, "Ben", Some("hash"), None),
+              UserRow(0, "Cy", Some("hash"), None),
             ),
           )
-          List(ada, ben) = ids.toList: @unchecked
+          List(ada, ben, cy) = ids.toList: @unchecked
+          // Whatever anyone holds over an account, it is left as it is.
+          _ <- db.run(
+            tables.grants += GrantRow.of(Grant(
+              Resource.user(cy),
+              Subject.User(ada),
+              Role.Editor,
+            )),
+          )
           _ <- db.run(
             tables.grants += GrantRow.of(Grant(
               Resource.user(ben),
@@ -286,6 +295,11 @@ final class AuthTablesSuite extends CatsEffectSuite:
               Resource.user(ben),
               Subject.User(ada),
               Role.Owner,
+            ),
+            Grant(
+              Resource.user(cy),
+              Subject.User(ada),
+              Role.Editor,
             ),
           ),
         )

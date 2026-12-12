@@ -114,12 +114,13 @@ final class SharingService
       role: Role,
     )
     : Answer[Unit] = checked(
-    // A group managing an account would make each of its members a manager.
+    // A group managing an account would make each of its members a manager,
+    // and the system each operator, the account's own user perhaps among them.
     Option.when(
       resource.kind == Resource.userKind &&
       (subject match
-        case Subject.Group(_) => true
-        case _                => false),
+        case Subject.User(_) => false
+        case _               => true),
     )(AuthRefusal.SubjectMissing),
   )(sharing(user, resource)((kind, held) =>
     refused(

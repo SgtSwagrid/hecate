@@ -103,17 +103,17 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   owns, and those only such groups own (`GrantStore.soleGroupsOf`); a group someone else owns too survives.
   An account is a resource too (`Resource.user`, kind `Resource.userKind`, reserved): grants over it decide
   who *manages* it (`AccountService`, `AccountApi` at `/api/accounts`: `view` sees it, `edit` renames it, sets
-  its password, suspends it and answers its invitations, `delete` deletes it, and an `owner` shares it through
+  its password, suspends it and answers its invitations, `delete` deletes it (suspending and setting a password only by whoever could withdraw the user's own role over it, `AccountService.overruling`, so that an editor never shuts out a user who owns their account), and an `owner` shares it through
   `SharingService`, served grants-only for kind `user`, which refuses invite links to accounts). Every user
   owns their own account (`UserStore.register`/`createGuest` grant it; `AuthTables.ownAccounts` grants it to
-  any user whose account nobody owns, as before accounts were owned); *managed* means someone else holds a
+  any user whose account nobody holds anything over, as before accounts were owned); *managed* means someone else holds a
   grant over it. There is no release: owners make the user `owner` and step down, and
   `GrantStore.liftUnlessManaged` drops the suspension once only the user holds anything. `AccountService`
   leaves the user out of their own listings and refuses acting on oneself (`ManagingSelf`: setting a
-  password there needs no old one). A group is never granted anything over an account, nor owns one at creation
-  (`SubjectMissing`), as each member would manage it. `AccountStore.deleteOwn` needs `delete` over one's
+  password there needs no old one). Neither a group nor the system is ever granted anything over an account, nor owns one at creation
+  (`SubjectMissing`), as each member, or each operator, would manage it. `AccountStore.deleteOwn` needs `delete` over one's
   account (`AccountManaged`), and deleting an account hands each account it alone owned back to its user
-  (`AccountStore.handBack`, before the orphan check). A member may address the groups that may `edit` a
+  (`AccountStore.handBack`, before the orphan check). A member may address the groups that own a
   group they belong to (`GrantStore.adminsOf`), but not those groups' members. `AccountService.deleteUnless` lets a host object to a manager's deletion, read under
   the account's row lock before anything is written (`AccountStore.deleting`). Consent to join or
   leave a group may be given by whoever may change the person's account (`GroupStore.consentsFor`:

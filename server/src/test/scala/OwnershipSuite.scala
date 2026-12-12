@@ -398,8 +398,18 @@ class OwnershipSuite extends CatsEffectSuite:
         _      <- give(
           Resource.group(staff.id),
           Subject.Group(admins.id),
+          Role.Owner,
+        )
+        // A group that may only change theirs is not shown to its members.
+        helpers <- groups.create(head.id, GroupDetails("Helpers"))
+        _       <- give(
+          Resource.group(staff.id),
+          Subject.Group(helpers.id),
           Role.Editor,
         )
+        editors <- groups
+          .grants
+          .mayAddress(member.id, Subject.Group(helpers.id))
         listed  <- groups.grants.addressable(member.id)
         runners <- groups.grants.mayAddress(member.id, Subject.Group(admins.id))
         oneOfThem <- groups.grants.mayAddress(member.id, Subject.User(admin.id))
@@ -412,7 +422,12 @@ class OwnershipSuite extends CatsEffectSuite:
           !listed.contains(Subject.User(admin.id)),
           listed,
         )
+        assert(
+          !listed.contains(Subject.Group(helpers.id)),
+          listed,
+        )
         assert(runners)
+        assert(!editors)
         assert(!oneOfThem)
 
 object OwnershipSuite:

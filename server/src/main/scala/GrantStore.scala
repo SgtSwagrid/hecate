@@ -700,8 +700,8 @@ final class GrantStore
   /**
     * Lists the subjects a user may address: themselves, the system if they act
     * for it, the groups they may change, those groups' accepted members, and
-    * the groups that may change a group they belong to (so that a member may
-    * give something to whoever runs their group). Invitees are excluded, as
+    * the groups that own a group they belong to (so that a member may give
+    * something to whoever runs their group). Invitees are excluded, as
     * addressing someone gives them something, which needs a relation they
     * agreed to.
     *
@@ -779,14 +779,14 @@ final class GrantStore
     case Subject.System => subjects.actsForSystem(user)
 
   /**
-    * The groups that may change a group the user belongs to, directly or
-    * through other groups: those that run the user's groups, whom the user may
+    * The groups that own a group the user belongs to, directly or through other
+    * groups: those that run the user's groups, whom members see already and may
     * address, though not their members.
     */
   private def adminsOf(user: Long): DBIO[Set[Long]] =
     for
       groups   <- subjects.enclosingAt(user)
-      managers <- grantedAt(Resource.groupKind, groups, Action.Edit)
+      managers <- rowsAt(Resource.groupKind, groups)(owning)
     yield managers.map(_.subject).collect { case Subject.Group(id) => id }.toSet
 
   /** The actions any of some subjects may take over a resource. */

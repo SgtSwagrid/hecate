@@ -207,10 +207,13 @@ final class AccountService
       .attemptRefusable(
         checked(
           Option.when(user.guest)(AuthRefusal.GuestAccount),
-          // An account managed by a group is managed by each of its members.
+          // An account managed by a group is managed by each of its members,
+          // and one the system manages by each operator.
           creation
             .owner
-            .collect { case Subject.Group(_) => AuthRefusal.SubjectMissing },
+            .collect { case Subject.Group(_) | Subject.System =>
+              AuthRefusal.SubjectMissing
+            },
           creationProblem(creation),
         )(
           // The names count before they are checked, as a refusal names
@@ -337,7 +340,8 @@ final class AccountService
         .flatMap((hash, now) =>
           db.run(
             managing(user.id, account, Action.Edit)(
-              users.setPassword(account, hash, user.id, now.toMillis),
+              overruling(user.id, account) >>
+                users.setPassword(account, hash, user.id, now.toMillis),
             ).transactionally,
           ),
         )
@@ -374,8 +378,10 @@ final class AccountService
     )
     : Answer[Unit] = failures
     .attempt(db.run(
-      managing(user.id, account, Action.Edit)(users.suspend(account, suspended))
-        .transactionally,
+      managing(user.id, account, Action.Edit)(
+        (if suspended then overruling(user.id, account) else DBIO.unit) >>
+          users.suspend(account, suspended),
+      ).transactionally,
     ))
     .flatTap(done =>
       IO.whenA(done.isRight)(
@@ -459,6 +465,27 @@ final class AccountService
       _      <- permitted(user, account, action)
       result <- change
     yield result
+
+  /**
+    * Refuses to shut an account's user out of it unless the user asking could
+    * withdraw every role the account's user holds over it: someone who owns
+    * their account is not locked out of it by one who merely may change it, as
+    * they could never then end that. In a transaction holding the account's row
+    * locked.
+    */
+  private def overruling(user: Long, account: Long): DBIO[Unit] =
+    val resource = Resource.user(account)
+    for
+      held <- grants.actionsAt(user, resource)
+      own  <- grants
+        .granted(resource)
+        .map(_.filter(_.subject == Subject.User(account)))
+      _ <-
+        if own.forall(grant => ResourceKind.User.mayGrant(held, grant.role))
+        then DBIO.unit
+        else
+          DBIO.failed(AuthProblem(AuthRefusal.MayNotShare(Resource.userKind)))
+    yield ()
 
   /**
     * Refuses unless the user may take an action over another's account; to
