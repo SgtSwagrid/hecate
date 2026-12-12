@@ -38,6 +38,9 @@ libraryDependencies += "com.alecdorrington" %% "hecate-server-tapir" % "{version
 // Client, in the browser
 libraryDependencies += "com.alecdorrington" %% "hecate-client" % "{version}"
 
+// Sign-in screen, drawn with Laminar Components
+libraryDependencies += "com.alecdorrington" %% "hecate-laminar" % "{version}"
+
 // Sending mail over SMTP
 libraryDependencies += "com.alecdorrington" %% "hecate-smtp" % "{version}"
 ```
@@ -49,6 +52,7 @@ libraryDependencies += "com.alecdorrington" %% "hecate-smtp" % "{version}"
 | [`hecate-core`](core)                 | JVM + JS | The model, and what server and client agree on.            |
 | [`hecate-server`](server)             | JVM      | Password hashing, persistence, and the services.           |
 | [`hecate-client`](client)             | JS       | Headless browser-side state.                               |
+| [`hecate-laminar`](laminar)           | JS       | A sign-in screen, drawn with Laminar Components.           |
 | [`hecate-tapir`](tapir)               | JVM + JS | The API's endpoints, described with Tapir.                 |
 | [`hecate-server-tapir`](server-tapir) | JVM      | The services, served as those endpoints.                   |
 | [`hecate-smtp`](smtp)                 | JVM      | A mailer that sends over SMTP.                             |
@@ -830,6 +834,35 @@ changes them; `InviteLinks(auth, groups)`, which shows where a link leads and fo
 Your own requests to endpoints built on `AuthApi.secured` go through `AuthState.outcome`, or
 `explained` to read what they answer: an ended session is refused like any other request, so these
 ask again who is signed in whenever one is refused.
+
+### Sign-in screen
+
+`hecate-laminar` draws what `hecate-client` leaves to you for signing in, with
+[Laminar Components](https://github.com/SgtSwagrid/laminar-components). `SignIn` is one card
+covering the page: signing in, creating an account, having a reset link sent (where
+`AuthRules.email` says the server mails), regaining an account with a recovery code, replacing
+a password someone else set, and, from an invite link, continuing as a guest (where
+`AuthRules.guests` lets guests in). `EmailLinks.reset` and `EmailLinks.confirm` are the pages the
+mailed links lead to.
+
+```scala
+import com.alecdorrington.hecate.laminar.{EmailLinks, SignIn, SignInWording}
+
+div(child.maybe <-- auth.user.combineWith(auth.ready).map {
+  case (None, true) => Some(SignIn(auth, SignInWording.of(language), "My site", corner = languageMenu))
+  case _            => None
+})
+```
+
+Every word is the `SignInWording` you pass, which `hecate-laminar` writes in 52 languages:
+`SignInWording.of(language)` takes a [Megalingual](https://github.com/SgtSwagrid/megalingual)
+`Language` and reads any it has no text for in its nearest (`forTag` takes a browser's tag), or
+implement `SignInWording` yourself. Refusals shown on the screen are still the `AuthState`'s
+`Wording`. `AuthForm` holds the parts the screens are made of (`card`, `field`,
+`passwordField`, `passwordRule`, `submitButton`, `links`, ...), for your own forms about
+accounts to match them. Their classes begin `hecate-`, in the `hecate` cascade layer, so any
+rule of yours outweighs them, and their colours are Laminar Components' `--lc-*` tokens, with
+`--hecate-backdrop` behind the card and `--hecate-success` for a notice that something worked.
 
 ## API
 

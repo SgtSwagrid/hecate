@@ -101,6 +101,22 @@ lazy val hecateClient = project
     Dependencies.munitCatsEffect,
   )
 
+// Views drawn with Laminar Components, apart from the headless client, so that a host drawing
+// its own never needs them.
+lazy val hecateLaminar = project
+  .in(file("laminar"))
+  .dependsOn(hecateClient)
+  .enablePlugins(ScalaJSPlugin)
+  .settings(
+    name          := "hecate-laminar",
+    packagePrefix := s"$projectRoot.laminar",
+    Dependencies.scalajs,
+    Dependencies.laminar,
+    Dependencies.laminarComponents,
+    Dependencies.megalingual,
+    Dependencies.munitCatsEffect,
+  )
+
 lazy val hecate = project
   .in(file("."))
   .enablePlugins(ScalaUnidocPlugin)
@@ -110,6 +126,7 @@ lazy val hecate = project
       hecateServerTapir,
       hecateSmtp,
       hecateClient,
+      hecateLaminar,
     )) *,
   )
   .settings(
