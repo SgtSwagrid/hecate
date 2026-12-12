@@ -428,7 +428,6 @@ object EndpointsSuite:
       val links  = LinkService(
         LinkStore(TestDb.tables),
         groups,
-        GrantStore(TestDb.tables, db),
         db,
         _ => DBIO.successful(None),
         guests = Some(auth),

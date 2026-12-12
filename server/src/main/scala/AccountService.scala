@@ -45,10 +45,8 @@ import slick.dbio.DBIO
   *   The store of users.
   *
   * @param groups
-  *   The store of groups.
-  *
-  * @param grants
-  *   The store of grants.
+  *   The store of groups, whose grants ([[GroupStore.grants]]) this resolves
+  *   access through.
   *
   * @param accounts
   *   The store that deletes accounts, or `None` to refuse deletion, as for
@@ -70,18 +68,19 @@ final class AccountService
     db: Transactor,
     users: UserStore,
     groups: GroupStore,
-    grants: GrantStore,
     accounts: Option[AccountStore] = None,
     policy: AuthPolicy = AuthPolicy(),
     report: Throwable => IO[Unit] = error => Console[IO].printStackTrace(error),
     affected: Affected => IO[Unit] = _ => IO.unit,
   ):
 
+  // The grants groups are managed by, so that every check agrees on whom a
+  // user acts as, the system included.
+  private val grants = groups.grants
+
   import tables.profile.api.*
 
   private val failures = Failures(report)
-
-  private val permissions = Permissions(groups, grants)
 
   /**
     * The times, in milliseconds since the epoch, that each user lately had
@@ -108,13 +107,13 @@ final class AccountService
     */
   def list(user: User): Answer[List[ManagedAccount]] = failures.attempt(db.run(
     for
-      levels <- permissions.levelsAt(user.id, Resource.userKind)
+      levels <- grants.levelsAt(user.id, Resource.userKind)
       ids = levels.keys.toSeq
       rows <- ifAny(ids)(Seq.empty[UserRow]): wanted =>
         tables.users.filter(_.id inSet wanted).sortBy(_.usernameKey).result
       suspended   <- users.suspendedAmong(ids)
       temporary   <- users.temporaryAmong(ids)
-      managers    <- groups.managersAt(Resource.userKind, ids, Access.View)
+      managers    <- grants.managersAt(Resource.userKind, ids, Access.View)
       invitations <- groups.invitationsOf(ids)
     yield rows
       .map(row =>
@@ -148,7 +147,7 @@ final class AccountService
     */
   def managers(user: User): Answer[List[Permitted[NamedSubject]]] = failures
     .attempt(db.run(
-      groups
+      grants
         .managersAt(
           Resource.userKind,
           Seq(user.id),
@@ -390,9 +389,9 @@ final class AccountService
   def release(user: User, account: Long): Answer[Unit] = failures
     .attempt(db.run(
       managing(user.id, account, Access.Own)(
-        permissions
+        grants
           .holding(Resource.user(account))
-          .flatMap(formerly => groups.release(account).map(_ => formerly)),
+          .flatMap(formerly => grants.release(account).map(_ => formerly)),
       ).transactionally,
     ))
     .flatTap(
@@ -451,7 +450,7 @@ final class AccountService
     case None        => IO.pure(Left(AuthRefusal.NoAccountDeletion))
     case Some(store) => failures
         .attempt(db.run((for
-          formerly <- permissions.holding(Resource.user(account))
+          formerly <- grants.holding(Resource.user(account))
           objected <- store.deleting(account)(
             permitted(user.id, account, Access.Own) >> objection,
           )
@@ -488,7 +487,7 @@ final class AccountService
   private def permitted(user: Long, account: Long, least: Access): DBIO[Unit] =
     if user == account then DBIO.failed(AuthProblem(AuthRefusal.ManagingSelf))
     else
-      permissions
+      grants
         .accessAt(user, Resource.user(account))
         .flatMap(level =>
           refuseUnless(
@@ -535,8 +534,8 @@ final class AccountService
     (user: User, owner: Subject, group: Long)
     : IO[Option[AuthRefusal]] =
     for
-      addressable <- groups.mayAddress(user.id, owner)
-      changeable  <- permissions.access(user.id, Resource.group(group))
+      addressable <- grants.mayAddress(user.id, owner)
+      changeable  <- grants.access(user.id, Resource.group(group))
     yield Option
       .unless(addressable)(AuthRefusal.SubjectMissing)
       .orElse(Option.unless(changeable.exists(_.includes(Access.Edit)))(
@@ -611,7 +610,7 @@ final class AccountService
               user.id,
               now.toMillis,
             )
-            _ <- groups
+            _ <- grants
               .mayAddressAt(user.id, owner)
               .flatMap(refuseUnless(_, AuthRefusal.SubjectMissing))
             _ <- DBIO.seq(
@@ -648,7 +647,7 @@ final class AccountService
     )
     : IO[List[Affected]] =
     for
-      owners <- db.run(groups.usersOf(Seq(owner)))
+      owners <- db.run(grants.subjects.usersOf(Seq(owner)))
       around <- groups.surroundings(Seq(group))
     yield List(
       Affected.Accounts(owners ++ created),
@@ -660,7 +659,7 @@ final class AccountService
 
   /** Whom a change to an account concerns: its managers, and its user. */
   private def accountAffects(account: Long): IO[List[Affected]] = db
-    .run(permissions.holding(Resource.user(account)))
+    .run(grants.holding(Resource.user(account)))
     .map(managers => List(Affected.Accounts(managers + account)))
 
   /** Tells the host whom a committed change concerns, reporting any failure. */

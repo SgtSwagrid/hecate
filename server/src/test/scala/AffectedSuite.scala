@@ -334,7 +334,6 @@ object AffectedSuite:
           LinkService(
             LinkStore(TestDb.tables),
             groups,
-            GrantStore(TestDb.tables, db),
             db,
             resource => DBIO.successful(Option.when(resource == book)("Dune")),
             affected = tell,

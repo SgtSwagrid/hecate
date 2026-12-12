@@ -57,7 +57,7 @@ final class GroupService
     *   An answer with the subjects, or a refusal.
     */
   def subjects(user: User): Answer[List[Subject]] =
-    failures.attempt(groups.subjectsOf(user.id))
+    failures.attempt(groups.grants.subjects.subjectsOf(user.id))
 
   /**
     * Lists the groups a user is a member of.

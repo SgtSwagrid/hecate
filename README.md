@@ -74,9 +74,11 @@ import slick.jdbc.H2Profile
 class MyDb(...) extends Transactor
 
 val tables = AuthTables(H2Profile) // Or any other JDBC profile.
+val grants = GrantStore(tables, db) // Whom each user acts as, and what that lets them do.
+val store  = GroupStore(tables, db, grants)
 val auth   = AuthService(UserStore(tables, db))
-val groups = GroupService(GroupStore(tables, db))
-val links  = LinkService(LinkStore(tables), GroupStore(tables, db), GrantStore(tables, db), db)
+val groups = GroupService(store)
+val links  = LinkService(LinkStore(tables), store, db)
 
 // On startup, alongside your own schema creation:
 db.run(tables.createIfNotExists)
@@ -125,7 +127,7 @@ myEndpoint
 
 An endpoint of your own that carries the library's model imports its Tapir schemas from
 `hecate-tapir`'s `Schemas.given`, rather than deriving its own, and names a subject in a path
-with `Subjects.path` (`user/7`, `group/7`, `system/0`).
+with `SubjectPaths.path` (`user/7`, `group/7`, `system/0`).
 
 ### Serving it without Tapir
 
@@ -220,7 +222,7 @@ group it is within, outermost first, which they belong to through it, without th
 is invited to it or asking to join; anyone else sees a group only by name, and only if they are invited to it or may ask
 to join it (see *Joining a group* below). Membership propagates *upwards*: a member of a
 group is effectively a member of every group that group is within, so anything addressed to a
-department also reaches the members of each team that is a member of it. `GroupStore.enclosing`
+department also reaches the members of each team that is a member of it. `Subjects.enclosing`
 returns exactly that set, and is the intended basis for "what may this user see?".
 
 Deleting a group deletes that group alone. Each group that was a member of it becomes a member of
@@ -232,6 +234,7 @@ cascade:
 GroupStore(
   tables,
   db,
+  grants,
   subjects =>
     val groups = subjects.collect { case Subject.Group(id) => id }
     myTable.filter(_.groupId inSet groups).delete.map(_ => ()),
@@ -250,24 +253,27 @@ meanwhile. `GroupStore.named` is that hook with groups added: pass it, not your 
 `LinkService` and `SharingService`, so that groups are shared like everything else:
 
 ```scala
-val groups = GroupStore(tables, db, cascade, resources)
-LinkService(links, groups, grants, db, groups.named)
+val groups = GroupStore(tables, db, grants, cascade, resources)
+LinkService(links, groups, db, groups.named)
 ```
 
 ### The system
 
 `Subject.System` is a subject nobody signs in as. Name the people who act for it by their
 email addresses, and anyone whose *confirmed* address is among them holds whatever is granted to
-it:
+it. They are given to `Subjects`, which works out whom each user acts as, and which every store
+and service then shares through the one `GrantStore`:
 
 ```scala
-GroupStore(tables, db, cascade, resources, operators = Set("ops@example.com"))
+val subjects = Subjects(tables, db, operators = Set("ops@example.com"))
+val grants   = GrantStore(tables, db, subjects)
+val groups   = GroupStore(tables, db, grants, cascade, resources)
 ```
 
 So something owned by the system belongs to every operator, and outlives any one of their
-accounts. `GroupStore.subjectsOf(user)` lists whom a user acts as (themselves, every group
+accounts. `Subjects.subjectsOf(user)` lists whom a user acts as (themselves, every group
 enclosing them, and the system if they act for it), as `GET /api/subjects` tells the client;
-`Permissions` resolves every grant against it. An operator may address the system, and so share
+`GrantStore` resolves every grant against it. An operator may address the system, and so share
 their own things with it. Subjects are told apart by their stored kind, never their names, so a
 user or group called "System" is just that.
 
@@ -357,7 +363,7 @@ A resource's owners manage its link through `SharingService` (see *Sharing* belo
 to something deleted meanwhile:
 
 ```scala
-LinkService(links, groups, grants, db, resources = {
+LinkService(links, groups, db, resources = {
   case Resource("document", id) => documents.filter(_.id === id).forUpdate.map(_.title).result.headOption
   case _                        => DBIO.successful(None)
 })
@@ -377,7 +383,7 @@ without a link that leads somewhere.
 
 ```scala
 val auth  = AuthService(users, AuthPolicy(guests = true))
-val links = LinkService(store, groups, grants, db, resources, guests = Some(auth))
+val links = LinkService(store, groups, db, resources, guests = Some(auth))
 ```
 
 A guest's username is the name they gave, numbered where somebody has it already (`Sam 2`,
@@ -494,9 +500,8 @@ somebody can still open it.
 It is off unless the host application passes an `AccountStore`:
 
 ```scala
-val groups   = GroupStore(tables, db, cascade)
-val grants   = GrantStore(tables, db)
-val accounts = AccountStore(tables, db, users, groups, grants, cascade)
+val groups   = GroupStore(tables, db, grants, cascade) // The one `grants` of your wiring.
+val accounts = AccountStore(tables, db, users, groups, cascade)
 val auth     = AuthService(users, accounts = Some(accounts))
 
 // One cascade for both: a deleted group, or a deleted user and the groups deleted with them.
@@ -528,7 +533,7 @@ grants over it decide who *manages* it, as they decide who manages a group:
 
 An account is managed exactly when someone holds a grant over it. Its user's own powers over it
 come from being signed in as it, never from a grant: a grant reaching them over their own account,
-even through a group, confers nothing (`Permissions` leaves it out), nobody may be granted
+even through a group, confers nothing (`GrantStore` leaves it out), nobody may be granted
 anything over their own account (`ManagingSelf`), and nobody manages their own account through
 these endpoints. Its user keeps their password their own, changing it with the old one as before,
 and sees who manages them (`GET /api/auth/managers`); but while it is managed, deleting it, like
@@ -566,7 +571,7 @@ once too, as you agree for both sides. A username taken, or given twice, is refu
 (`UsernamesTaken`).
 
 ```scala
-val accountService = AccountService(tables, db, users, groups, grants, Some(accounts))
+val accountService = AccountService(tables, db, users, groups, Some(accounts))
 val accountEndpoints = AccountEndpoints(accountService, served).api ++
   SharingEndpoints(sharing, Resource.userKind, SharingApi.of("accounts"), served).grants
 ```
@@ -574,21 +579,23 @@ val accountEndpoints = AccountEndpoints(accountService, served).api ++
 Serve an account's grants alone: an invite link to an account would let anyone who follows it
 manage it, so `SharingService` refuses to make one.
 
-### Permissions
+### Grants
 
 A grant gives a `Subject` (a `User`, a `Group` or the `System`) one level of `Access` over a
 `Resource`: `View`, `Edit` or `Own`, each including those below it. Resources are named in
 your application's terms, as a kind and an identifier, so the library never knows what they are.
 
+Use the one `GrantStore` your `GroupStore` was given (`groups.grants`): every service resolves
+access through it, so that all agree on whom each user acts as, the system included.
+
 ```scala
-val grants      = GrantStore(tables, db)
-val permissions = Permissions(groups, grants)
+val grants = groups.grants
 
 // In the transaction that creates the thing, so that it is never left without an owner:
 grants.grant(Grant(Resource("document", id), Subject.User(creator), Access.Own))
 
-permissions.access(user, Resource("document", id))       // The highest access reaching the user.
-permissions.accessible(user, "document", Access.View) // Every document they may see.
+grants.access(user, Resource("document", id))       // The highest access reaching the user.
+grants.accessible(user, "document", Access.View) // Every document they may see.
 ```
 
 A grant to a group reaches every member of it and of every group within it, but never
@@ -612,7 +619,7 @@ whoever deleted it. Serve it once per kind of resource, beneath that kind's own 
 group's grants alone, as its link is `GroupApi`'s:
 
 ```scala
-val sharing = SharingService(grants, LinkStore(tables), groups, db, groups.named)
+val sharing = SharingService(LinkStore(tables), groups, db, groups.named)
 
 val sharingEndpoints = SharingEndpoints(sharing, "document", SharingApi.of("documents"), served).api
 val groupManagers    = SharingEndpoints(sharing, Resource.groupKind, SharingApi.of("groups"), served).grants
@@ -626,7 +633,7 @@ derives access of its own, pass it as `access`, so that a resource its user may 
 reported to them as missing:
 
 ```scala
-SharingService(grants, links, groups, db, resources, access = Some(myAccess))
+SharingService(links, groups, db, resources, access = Some(myAccess))
 ```
 
 ### Telling people what changed
@@ -667,7 +674,7 @@ the accounts' own users; a change to who is in a group concerns whoever manages 
 account too. `Affected.PasswordSet` is the other report that says what happened: a password set
 for someone by a manager, for a host that tells them who did it.
 Sharing a resource, following its invite link or changing that link changes the grants over it: the
-host alone knows who may see it, `Permissions.holders` names everyone a grant over it reaches, and
+host alone knows who may see it, `GrantStore.holders` names everyone a grant over it reaches, and
 `formerly` names everyone the grants reached before, who may no longer see it, whenever the change
 lowered or withdrew someone's access (it is empty otherwise, as nobody lost anything). Signing out, a new password,
 email address or recovery codes, and a recovery concern the account's own sessions, which may be open elsewhere;
@@ -675,12 +682,12 @@ deleting an account concerns everyone, as it leaves every group and grant it hel
 
 ### Whom a user may address
 
-`GroupStore.addressable(user)` lists the subjects a user may give something to (a document,
+`GrantStore.addressable(user)` lists the subjects a user may give something to (a document,
 access): themselves, the system if they act for it, every group they may change (`Edit`), and
 every member of those groups. Invitees are excluded, as the relation must be one the recipient
-consented to and can end. `GroupStore.addressersOf(user)` is the reverse: whoever may change a
+consented to and can end. `GrantStore.addressersOf(user)` is the reverse: whoever may change a
 group the user belongs to, directly or through other groups.
-`GroupStore.mayAddress(user, subject)` answers the same question for one subject in
+`GrantStore.mayAddress(user, subject)` answers the same question for one subject in
 a single query.
 
 ## Client

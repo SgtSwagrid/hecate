@@ -189,7 +189,7 @@ object GroupApi:
   val remove: AuthApi.Secured[(Long, Subject), Unit] = AuthApi
     .secured
     .delete
-    .in(group / "members" / Subjects.path)
+    .in(group / "members" / SubjectPaths.path)
 
   /**
     * An endpoint that lists the pending invitations the signed-in user may

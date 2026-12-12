@@ -133,7 +133,7 @@ class OwnershipSuite extends CatsEffectSuite:
         seen    <- groups.managed(owner.id)
         sent    <- groups.invitations(member.id)
         deleted <- refusal(groups.delete(editor.id, team.id))
-        mayAsk  <- groups.mayAddress(editor.id, Subject.User(member.id))
+        mayAsk  <- groups.grants.mayAddress(editor.id, Subject.User(member.id))
       yield
         // An invitation says who sent it.
         assertEquals(invited.inviter, Gated.Shown(editor))
@@ -316,10 +316,10 @@ class OwnershipSuite extends CatsEffectSuite:
           GroupDetails("Squad", List(all.id)),
         )
         _      <- enrol(groups, leader, squad.id, member)
-        found  <- groups.addressersOf(member.id)
-        nobody <- groups.addressersOf(head.id)
-        within <- groups.membersWithin(Seq(all.id))
-        none   <- groups.membersWithin(Seq.empty)
+        found  <- groups.grants.addressersOf(member.id)
+        nobody <- groups.grants.addressersOf(head.id)
+        within <- groups.grants.subjects.membersWithin(Seq(all.id))
+        none   <- groups.grants.subjects.membersWithin(Seq.empty)
       yield
         assertEquals(found, Set(head.id, leader.id))
         assertEquals(nobody, Set.empty)
@@ -340,14 +340,14 @@ class OwnershipSuite extends CatsEffectSuite:
         _        <- confirm(operator, "ops@example.com")
         _        <- confirm(two, "two@example.com")
         _        <- give(document, Subject.System, Access.Own)
-        acting   <- groups.subjectsOf(operator.id)
-        others   <- groups.subjectsOf(pending.id)
-        mayGive  <- groups.mayAddress(operator.id, Subject.System)
-        mayNot   <- groups.mayAddress(pending.id, Subject.System)
-        listed   <- groups.addressable(operator.id)
-        held     <- permissions.access(operator.id, document)
-        theirs   <- permissions.access(pending.id, document)
-        holders  <- permissions.holders(document)
+        acting   <- groups.grants.subjects.subjectsOf(operator.id)
+        others   <- groups.grants.subjects.subjectsOf(pending.id)
+        mayGive  <- groups.grants.mayAddress(operator.id, Subject.System)
+        mayNot   <- groups.grants.mayAddress(pending.id, Subject.System)
+        listed   <- groups.grants.addressable(operator.id)
+        held     <- grants.access(operator.id, document)
+        theirs   <- grants.access(pending.id, document)
+        holders  <- grants.holders(document)
       yield
         assertEquals(
           acting,
@@ -380,19 +380,21 @@ object OwnershipSuite:
   /** The stores of one throwaway database. */
   private final class World(val db: TestDb, operators: Set[String]):
 
-    val users: UserStore   = UserStore(TestDb.tables, db)
-    val grants: GrantStore = GrantStore(TestDb.tables, db)
+    val users: UserStore = UserStore(TestDb.tables, db)
 
-    val groups: GroupStore =
-      GroupStore(TestDb.tables, db, operators = operators)
-    val permissions: Permissions = Permissions(groups, grants)
+    val grants: GrantStore = GrantStore(
+      TestDb.tables,
+      db,
+      Subjects(TestDb.tables, db, operators),
+    )
+
+    val groups: GroupStore = GroupStore(TestDb.tables, db, grants)
 
     val accounts: AccountStore = AccountStore(
       TestDb.tables,
       db,
       users,
       groups,
-      grants,
       _ => DBIO.unit,
     )
 

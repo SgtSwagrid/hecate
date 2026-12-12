@@ -108,6 +108,7 @@ class GroupStoreSuite extends CatsEffectSuite:
         val groups    = GroupStore(
           TestDb.tables,
           db,
+          GrantStore(TestDb.tables, db),
           subjects =>
             val ids = subjects.collect { case Subject.Group(id) => id }
             // The groups must still exist while the cascade runs.
@@ -158,8 +159,8 @@ class GroupStoreSuite extends CatsEffectSuite:
           )
           _       <- groups.delete(owner.id, dept.id)
           all     <- groups.managed(owner.id)
-          theirs  <- groups.enclosing(employee.id)
-          none    <- groups.enclosing(clerk.id)
+          theirs  <- groups.grants.subjects.enclosing(employee.id)
+          none    <- groups.grants.subjects.enclosing(clerk.id)
           pending <- groups.invitations(invited.id)
           left    <- grants.over(document)
         yield
@@ -217,7 +218,7 @@ class GroupStoreSuite extends CatsEffectSuite:
         ))
         view    <- groups.managed(owner.id).map(_.head)
         sent    <- groups.invitations(employee.id)
-        reached <- groups.enclosing(employee.id)
+        reached <- groups.grants.subjects.enclosing(employee.id)
         joined  <- groups.memberships(employee.id)
       yield
         assertEquals(view.members, List.empty)
@@ -252,7 +253,7 @@ class GroupStoreSuite extends CatsEffectSuite:
         )
         view <- groups.managed(owner.id).map(_.find(_.group.id == team.id).get)
         sent <- groups.invitations(employee.id)
-        reached <- groups.enclosing(employee.id)
+        reached <- groups.grants.subjects.enclosing(employee.id)
       yield
         assertEquals(view.members, List(named(employee)))
         assertEquals(view.invitees, List.empty)
@@ -329,7 +330,7 @@ class GroupStoreSuite extends CatsEffectSuite:
         team   <- groups.create(owner.id, GroupDetails("Retail"))
         _      <- enrol(groups, owner, team.id, alice)
         _      <- enrol(groups, owner, team.id, bob)
-        before <- groups.mayAddress(owner.id, Subject.User(bob.id))
+        before <- groups.grants.mayAddress(owner.id, Subject.User(bob.id))
         _      <- groups.remove(bob.id, team.id, Subject.User(bob.id))
         // Leaving a group one is not in changes nothing, and reads alike
         // whether the group exists or not.
@@ -346,9 +347,9 @@ class GroupStoreSuite extends CatsEffectSuite:
           Subject.User(owner.id),
         ))
         joined  <- groups.memberships(bob.id)
-        reached <- groups.enclosing(bob.id)
+        reached <- groups.grants.subjects.enclosing(bob.id)
         seen    <- groups.memberships(alice.id)
-        after   <- groups.mayAddress(owner.id, Subject.User(bob.id))
+        after   <- groups.grants.mayAddress(owner.id, Subject.User(bob.id))
         _       <- groups.invite(owner.id, team.id, Invitee.User("bob"))
         view    <- groups.managed(owner.id).map(_.head)
       yield
@@ -426,8 +427,8 @@ class GroupStoreSuite extends CatsEffectSuite:
           GroupDetails("Payroll", List(theirs.id)),
         )
         _     <- enrol(groups, owner, row.id, employee)
-        mine  <- groups.enclosing(employee.id)
-        none  <- groups.enclosing(stranger.id)
+        mine  <- groups.grants.subjects.enclosing(employee.id)
+        none  <- groups.grants.subjects.enclosing(stranger.id)
         named <- groups.names(mine :+ 999L)
       yield
         assertEquals(
@@ -457,7 +458,7 @@ class GroupStoreSuite extends CatsEffectSuite:
           _        <- enrol(groups, owner, team.id, employee)
           // Deleted behind the store's back, leaving a dangling membership.
           _ <- db.run(TestDb.tables.groups.filter(_.id === team.id).delete)
-          reached <- groups.enclosing(employee.id)
+          reached <- groups.grants.subjects.enclosing(employee.id)
         yield assertEquals(reached, List.empty)
 
   test("a member sees the group they joined, its enclosure, and its members"):
@@ -567,7 +568,7 @@ class GroupStoreSuite extends CatsEffectSuite:
         _ <- enrol(groups, other, theirs.id, stranger)
         // An owner in their own group is listed once.
         _      <- groups.join(owner.id, team.id)
-        listed <- groups.addressable(owner.id)
+        listed <- groups.grants.addressable(owner.id)
         candidates = List(
           Subject.User(owner.id),
           Subject.User(member.id),
@@ -577,7 +578,7 @@ class GroupStoreSuite extends CatsEffectSuite:
           Subject.Group(team.id),
           Subject.Group(theirs.id),
         )
-        answers <- candidates.traverse(groups.mayAddress(owner.id, _))
+        answers <- candidates.traverse(groups.grants.mayAddress(owner.id, _))
       yield
         assertEquals(
           listed,

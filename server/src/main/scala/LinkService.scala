@@ -25,10 +25,8 @@ import slick.dbio.DBIO
   *   The store of links.
   *
   * @param groups
-  *   The store of groups.
-  *
-  * @param grants
-  *   The store of grants.
+  *   The store of groups, whose grants ([[GroupStore.grants]]) this resolves
+  *   access through.
   *
   * @param db
   *   The database the stores use.
@@ -63,7 +61,6 @@ final class LinkService
   (
     links: LinkStore,
     groups: GroupStore,
-    grants: GrantStore,
     db: Transactor,
     resources: Resource => DBIO[Option[String]] = _ => DBIO.successful(None),
     report: Throwable => IO[Unit] = error => Console[IO].printStackTrace(error),
@@ -74,6 +71,10 @@ final class LinkService
     strangerGuesses: Int = 100,
   ):
 
+  // The grants groups are managed by, so that every check agrees on whom a
+  // user acts as, the system included.
+  private val grants = groups.grants
+
   private val failures = Failures(report)
 
   /**
@@ -81,8 +82,6 @@ final class LinkService
     * code leading nowhere; strangers are under `None`.
     */
   private val misses = Ref.unsafe[IO, Map[Option[Long], List[Long]]](Map.empty)
-
-  private val permissions = Permissions(groups, grants)
 
   /**
     * Shows a user where an invite link leads before they follow it.
@@ -165,7 +164,7 @@ final class LinkService
   private def has(user: Long, target: LinkTarget): IO[Boolean] = target match
     case LinkTarget.Joining(_)                => IO.pure(false)
     case LinkTarget.Sharing(resource, access) =>
-      permissions.access(user, resource).map(_.exists(_.includes(access)))
+      grants.access(user, resource).map(_.exists(_.includes(access)))
 
   private def take(user: Long, code: String): IO[LinkTarget] =
     for

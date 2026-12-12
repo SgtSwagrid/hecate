@@ -20,10 +20,8 @@ import slick.dbio.DBIO
   *   The store of users.
   *
   * @param groups
-  *   The store of groups, which deletes the groups a user alone owns.
-  *
-  * @param grants
-  *   The store of grants.
+  *   The store of groups, which deletes the groups a user alone owns, and whose
+  *   grants this checks.
   *
   * @param cascade
   *   The hook deleting the host's rows for the user being deleted. It runs
@@ -37,9 +35,12 @@ final class AccountStore
     db: Transactor,
     users: UserStore,
     groups: GroupStore,
-    grants: GrantStore,
     cascade: Seq[Subject] => DBIO[Unit],
   ):
+
+  // The grants groups are managed by, so that every check agrees on whom a
+  // user acts as, the system included.
+  private val grants = groups.grants
 
   import tables.profile.api.*
 
@@ -47,7 +48,7 @@ final class AccountStore
     * Deletes an account and everything that belongs to it.
     *
     * Fails with an [[AuthProblem]], deleting nothing, while the user together
-    * with the groups their account takes ([[GroupStore.soleGroupsOf]]) are the
+    * with the groups their account takes ([[GrantStore.soleGroupsOf]]) are the
     * only owners of a resource other than those groups (see
     * [[GrantStore.ownedSolelyBy]]). A group someone else owns too survives. The
     * user's row is locked first, as [[GrantStore.grant]] locks it too, so a
@@ -107,7 +108,7 @@ final class AccountStore
 
   private def deleted(user: Long): DBIO[Unit] =
     for
-      doomed <- groups.soleGroupsOf(user)
+      doomed <- grants.soleGroupsOf(user)
       _      <- cascade(Seq(Subject.User(user)))
       _ <- refuseOrphans(Subject.User(user) +: doomed.map(Subject.Group(_)))
       _ <- forget(user, doomed)
