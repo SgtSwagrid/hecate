@@ -60,11 +60,18 @@ object Resource:
     */
   def user(id: Long): Resource[Action.Standard] = Resource(userKind, id)
 
+  /**
+    * Names a resource by the name of its kind, as one is stored and sent, for
+    * its kind to recognise.
+    */
+  private[hecate] def of(kind: String, id: Long): Resource[?] =
+    Resource[Any](kind, id)
+
   /** The codec of a resource whose kind is yet to recognise it. */
   given any: Codec.AsObject[Resource[?]] =
-    Codec.forProduct2("kind", "id")((kind: String, id: Long) =>
-      Resource[Any](kind, id): Resource[?],
-    )(resource => (resource.kind, resource.id))
+    Codec.forProduct2("kind", "id")(of)(resource =>
+      (resource.kind, resource.id),
+    )
 
   given [A]: Codec.AsObject[Resource[A]] =
     Codec.forProduct2("kind", "id")(Resource[A](_, _))(resource =>
