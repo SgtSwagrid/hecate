@@ -5,15 +5,15 @@ import cats.effect.IO
 import cats.effect.std.Console
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
-  Access, AuthRefusal, Grant, InviteLink, LinkTarget, Principal, Resource, User,
+  Access, AuthRefusal, Grant, InviteLink, LinkTarget, Resource, Subject, User,
 }
 import slick.dbio.DBIO
 
 /**
   * A service that lets a resource's owners see and change who holds it, and
   * manage its invite link. A resource is never left with nobody holding
-  * [[Access.Own]], no link grants [[Access.Own]], and only a principal the
-  * owner may address ([[GroupStore.mayAddress]]) is granted anything. Nobody is
+  * [[Access.Own]], no link grants [[Access.Own]], and only a subject the owner
+  * may address ([[GroupStore.mayAddress]]) is granted anything. Nobody is
   * granted anything over their own account ([[Resource.user]]), and an account
   * has no invite link, as following one would let anyone manage it: making one
   * is refused as if the account were missing. Every change locks the resource's
@@ -81,7 +81,7 @@ final class SharingService
     owning(user, resource)(grants.over(resource))
 
   /**
-    * Grants a principal exactly the given access over a resource the user owns,
+    * Grants a subject exactly the given access over a resource the user owns,
     * replacing whatever they held.
     *
     * @param user
@@ -90,7 +90,7 @@ final class SharingService
     * @param resource
     *   The resource.
     *
-    * @param principal
+    * @param subject
     *   The user or group to grant access to.
     *
     * @param level
@@ -103,33 +103,32 @@ final class SharingService
     (
       user: User,
       resource: Resource,
-      principal: Principal,
+      subject: Subject,
       level: Access,
     )
     : Answer[Unit] = checked(
     Option.when(
-      principal == Principal.Person(resource.id) &&
-      resource.kind == Resource.userKind,
+      subject == Subject.User(resource.id) && resource.kind == Resource.userKind,
     )(AuthRefusal.ManagingSelf),
     // A group managing an account would make each of its members a manager.
     Option.when(
       resource.kind == Resource.userKind &&
-      (principal match
-        case Principal.Group(_) => true
-        case _                  => false),
-    )(AuthRefusal.PrincipalMissing),
+      (subject match
+        case Subject.Group(_) => true
+        case _                => false),
+    )(AuthRefusal.SubjectMissing),
   )(owning(user, resource)(
     groups
-      .mayAddress(user.id, principal)
+      .mayAddress(user.id, subject)
       .flatMap(addressable =>
-        if addressable then change(resource, principal, Some(level))
-        else IO.raiseError(AuthProblem(AuthRefusal.PrincipalMissing)),
+        if addressable then change(resource, subject, Some(level))
+        else IO.raiseError(AuthProblem(AuthRefusal.SubjectMissing)),
       ),
   ))
 
   /**
-    * Withdraws a principal's access over a resource the user owns. It asks
-    * nothing of the principal, so that an owner may remove whoever followed the
+    * Withdraws a subject's access over a resource the user owns. It asks
+    * nothing of the subject, so that an owner may remove whoever followed the
     * invite link.
     *
     * @param user
@@ -138,7 +137,7 @@ final class SharingService
     * @param resource
     *   The resource.
     *
-    * @param principal
+    * @param subject
     *   The user or group to withdraw access from.
     *
     * @return
@@ -148,9 +147,9 @@ final class SharingService
     (
       user: User,
       resource: Resource,
-      principal: Principal,
+      subject: Subject,
     )
-    : Answer[Unit] = owning(user, resource)(change(resource, principal, None))
+    : Answer[Unit] = owning(user, resource)(change(resource, subject, None))
 
   /**
     * Reads the invite link of a resource the user owns.
@@ -260,29 +259,29 @@ final class SharingService
   )
 
   /**
-    * Sets or withdraws a principal's access, unless that would leave the
-    * resource without an owner. Whom the grants reached before is read under
-    * the lock, and only when the change takes access from someone.
+    * Sets or withdraws a subject's access, unless that would leave the resource
+    * without an owner. Whom the grants reached before is read under the lock,
+    * and only when the change takes access from someone.
     */
   private def change
     (
       resource: Resource,
-      principal: Principal,
+      subject: Subject,
       level: Option[Access],
     )
     : IO[Unit] = locking(resource)(
     for
       held <- grants.granted(resource)
       _    <- refuseUnless(
-        !SharingService.orphans(held, principal, level),
+        !SharingService.orphans(held, subject, level),
         AuthRefusal.LastOwner(resource.kind),
       )
       formerly <-
-        if SharingService.takes(held, principal, level) then
+        if SharingService.takes(held, subject, level) then
           permissions.holding(resource)
         else DBIO.successful(Set.empty[Long])
-      _ <- level.fold(grants.revoke(resource, principal))(granted =>
-        grants.grant(Grant(resource, principal, granted)),
+      _ <- level.fold(grants.revoke(resource, subject))(granted =>
+        grants.grant(Grant(resource, subject, granted)),
       )
     yield formerly,
   ).flatMap(formerly => told(resource, formerly))
@@ -318,27 +317,26 @@ object SharingService:
     resource.kind == Resource.userKind,
   )(AuthRefusal.ResourceMissing(resource.kind))
 
-  /** Whether the change lowers or withdraws what the principal held. */
+  /** Whether the change lowers or withdraws what the subject held. */
   private[server] def takes
     (
       held: List[Grant],
-      principal: Principal,
+      subject: Subject,
       level: Option[Access],
     )
     : Boolean = held
-    .filter(_.principal == principal)
+    .filter(_.subject == subject)
     .exists(before => !level.exists(_.includes(before.access)))
 
   /** Whether the change would leave the resource with nobody holding `Own`. */
   private[server] def orphans
     (
       held: List[Grant],
-      principal: Principal,
+      subject: Subject,
       level: Option[Access],
     )
     : Boolean =
-    val owners = held.filter(_.access == Access.Own).map(_.principal).toSet
+    val owners = held.filter(_.access == Access.Own).map(_.subject).toSet
     val after  =
-      if level.contains(Access.Own) then owners + principal
-      else owners - principal
+      if level.contains(Access.Own) then owners + subject else owners - subject
     after.isEmpty

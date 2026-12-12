@@ -1,7 +1,9 @@
 package com.alecdorrington.hecate
 package server
 
-import com.alecdorrington.hecate.model.{Holder, InviteResult, InviteStatus}
+import com.alecdorrington.hecate.model.{
+  InviteResult, InviteStatus, NamedSubject,
+}
 
 /**
   * What inviting someone or a group to a group did.
@@ -18,7 +20,7 @@ import com.alecdorrington.hecate.model.{Holder, InviteResult, InviteStatus}
   */
 final case class Offer
   (
-    invitee: Holder,
+    invitee: NamedSubject,
     invitation: Option[Long],
     status: InviteStatus,
   ):

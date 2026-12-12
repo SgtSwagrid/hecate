@@ -2,7 +2,7 @@ package com.alecdorrington.hecate
 package server
 
 import com.alecdorrington.hecate.model.{
-  Access, Grant, Group, LinkTarget, Principal, Resource, User,
+  Access, Grant, Group, LinkTarget, Resource, Subject, User,
 }
 import java.util.Locale
 import slick.jdbc.{JdbcCapabilities, JdbcProfile}
@@ -74,10 +74,9 @@ final class AuthTables
 
   /**
     * A table of user groups, with the columns of [[GroupRow]] and one more,
-    * `parent_id`, which earlier versions nested groups by. It is kept, as this
-    * library never changes a table it made, but nothing reads it: what it held
-    * is carried over to [[MemberGroups]] (see [[createIfNotExists]]), and it is
-    * written `NULL`.
+    * `parent_id`, which earlier versions nested groups by. Nothing reads it:
+    * what it held is carried over to [[MemberGroups]] (see
+    * [[createIfNotExists]]), and it is written `NULL`.
     */
   final class Groups
     (tag: Tag)
@@ -252,29 +251,29 @@ final class AuthTables
     (tag: Tag)
     extends Table[GrantRow](tag, s"${ prefix }grants"):
 
-    def id            = column[Long]("id", O.PrimaryKey, O.AutoInc)
-    def resourceKind  = column[String]("resource_kind")
-    def resourceId    = column[Long]("resource_id")
-    def principalKind = column[String]("principal_kind")
-    def principalId   = column[Long]("principal_id")
-    def access        = column[String]("access")
+    def id           = column[Long]("id", O.PrimaryKey, O.AutoInc)
+    def resourceKind = column[String]("resource_kind")
+    def resourceId   = column[Long]("resource_id")
+    def subjectKind  = column[String]("subject_kind")
+    def subjectId    = column[Long]("subject_id")
+    def access       = column[String]("access")
 
     def byResource = index(
       s"${ prefix }grants_resource",
       (resourceKind, resourceId),
     )
 
-    def byPrincipal = index(
-      s"${ prefix }grants_principal",
-      (principalKind, principalId),
+    def bySubject = index(
+      s"${ prefix }grants_subject",
+      (subjectKind, subjectId),
     )
 
     override def * = (
       id,
       resourceKind,
       resourceId,
-      principalKind,
-      principalId,
+      subjectKind,
+      subjectId,
       access,
     ).mapTo[GrantRow]
 
@@ -448,24 +447,69 @@ final class AuthTables
 
   /**
     * Creates each of this library's tables the database lacks, with its
-    * indexes, leaving the shape of existing tables untouched; safe on every
-    * startup. There are no migrations: a table whose shape changed is not
-    * altered.
+    * indexes, then brings the tables of earlier versions to the current shape;
+    * safe on every startup.
     *
     * Missing tables are found in the database's metadata, as
     * `CREATE TABLE IF NOT EXISTS` guards only the table, and Slick's separate
     * index statements would fail on a second startup.
     *
-    * Groups that earlier versions nested inside another, by the `parent_id` of
-    * [[Groups]], are then made members of it instead (see [[MemberGroups]]),
-    * and the column cleared, so that each is carried over once.
+    * Each upgrade recognises the shape it changes in that metadata, or in the
+    * rows, and does nothing to a table already changed, so that it runs once
+    * and may be run again:
+    *
+    *   - Grants named their holder by `principal_kind` and `principal_id`, with
+    *     the kind `person` for a user: the columns are renamed `subject_kind`
+    *     and `subject_id`, and the kind rewritten `user`.
+    *   - Groups nested inside another, by the `parent_id` of [[Groups]], are
+    *     made members of it instead (see [[MemberGroups]]), and the column
+    *     cleared.
     */
   def createIfNotExists: DBIO[Unit] = MTable
     .getTables
     .flatMap: held =>
       val names = held.map(_.name.name.toLowerCase(Locale.ROOT)).toSet
       DBIO.seq(createMissing(names)*)
-    .andThen(carryNestingOver)
+    .andThen(DBIO.seq(renameSubjects, carryNestingOver))
+
+  /**
+    * Renames the grants' `principal_kind` and `principal_id` columns, if they
+    * have them, and rewrites the kind `person` as `user`. The rewrite runs
+    * apart from the renaming, so that it is not lost where a database commits
+    * each change of a table's shape at once.
+    */
+  private def renameSubjects: DBIO[Unit] =
+    val table = grants.baseTableRow.tableName
+    for
+      held <- columnsOf(table)
+      _    <-
+        if held("principal_kind") then
+          DBIO.seq(
+            renameColumn(table, "principal_kind", "subject_kind"),
+            renameColumn(table, "principal_id", "subject_id"),
+          )
+        else DBIO.unit
+      _ <- grants
+        .filter(_.subjectKind === "person")
+        .map(_.subjectKind)
+        .update(Subject.userKind)
+    yield ()
+
+  /** The lower-case names of a table's columns, or none if it is missing. */
+  private def columnsOf(table: String): DBIO[Set[String]] = MTable
+    .getTables
+    .flatMap(found =>
+      found.find(_.name.name.equalsIgnoreCase(table)) match
+        case Some(meta) =>
+          meta.getColumns.map(_.map(_.name.toLowerCase(Locale.ROOT)).toSet)
+        case None => DBIO.successful(Set.empty),
+    )
+
+  private def renameColumn(table: String, from: String, to: String) =
+    val quoted = profile.quoteIdentifier
+    sqlu"ALTER TABLE #${ quoted(table) } RENAME COLUMN #${ quoted(
+        from,
+      ) } TO #${ quoted(to) }"
 
   /**
     * Makes every group still nested by `parent_id` a member of its parent,
@@ -887,12 +931,12 @@ enum EmailPurpose(val code: String):
   case Confirm extends EmailPurpose("confirm")
 
 /**
-  * A stored grant. At most one exists per principal per resource, maintained by
+  * A stored grant. At most one exists per subject per resource, maintained by
   * [[GrantStore]].
   *
   * @param id
   *   The row's identifier, assigned by the database; a grant is identified by
-  *   its resource and principal.
+  *   its resource and subject.
   *
   * @param resourceKind
   *   The kind of the resource, as the host names it.
@@ -900,10 +944,10 @@ enum EmailPurpose(val code: String):
   * @param resourceId
   *   The identifier of the resource among those of its kind.
   *
-  * @param principalKind
-  *   The stored name of the kind of principal (see [[Principal.kind]]).
+  * @param subjectKind
+  *   The stored name of the kind of subject (see [[Subject.kind]]).
   *
-  * @param principalId
+  * @param subjectId
   *   The identifier of the user or group.
   *
   * @param access
@@ -914,22 +958,22 @@ final case class GrantRow
     id: Long,
     resourceKind: String,
     resourceId: Long,
-    principalKind: String,
-    principalId: Long,
+    subjectKind: String,
+    subjectId: Long,
     access: String,
   ):
 
   /**
-    * The grant this row stores, or `None` if it names a principal kind or level
+    * The grant this row stores, or `None` if it names a subject kind or level
     * this version does not know, so that the row confers nothing.
     */
   def toGrant: Option[Grant] =
     for
-      principal <- Principal.of(principalKind, principalId)
-      level     <- Access.fromCode(access)
+      subject <- Subject.of(subjectKind, subjectId)
+      level   <- Access.fromCode(access)
     yield Grant(
       Resource(resourceKind, resourceId),
-      principal,
+      subject,
       level,
     )
 
@@ -948,7 +992,7 @@ object GrantRow:
     0,
     grant.resource.kind,
     grant.resource.id,
-    grant.principal.kind,
-    grant.principal.id,
+    grant.subject.kind,
+    grant.subject.id,
     grant.access.code,
   )

@@ -149,7 +149,7 @@ enum AuthRefusal:
     * A grant named a user or group that does not exist or that the caller may
     * not address, alike as for [[GroupMissing]].
     */
-  case PrincipalMissing
+  case SubjectMissing
 
   /** A given email address is not valid. */
   case EmailInvalid

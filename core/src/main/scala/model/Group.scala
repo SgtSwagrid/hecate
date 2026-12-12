@@ -54,21 +54,17 @@ final case class GroupDetails
 final case class GroupRename(name: String) derives Codec.AsObject
 
 /**
-  * A principal holding access, as it is shown to someone who may not be able to
+  * A subject holding access, as it is shown to someone who may not be able to
   * address it.
   *
-  * @param principal
+  * @param subject
   *   The user, group or system.
   *
   * @param name
   *   The user's username or the group's name, or `None` for the system, which
   *   the host names.
   */
-final case class Holder
-  (
-    principal: Principal,
-    name: Option[String],
-  )
+final case class NamedSubject(subject: Subject, name: Option[String])
   derives Codec.AsObject
 
 /**
@@ -147,7 +143,7 @@ final case class ManagedGroup
 final case class Membership
   (
     group: Group,
-    owners: List[Holder],
+    owners: List[NamedSubject],
     members: List[User],
     enclosing: List[Group] = List.empty,
   )
@@ -219,22 +215,22 @@ final case class GroupInvitation
 final case class JoinableGroup
   (
     group: Group,
-    owners: List[Holder],
+    owners: List[NamedSubject],
     requested: Boolean,
     memberOf: List[Group] = List.empty,
   )
   derives Codec.AsObject
 
-/** Whom to invite to a group: a person, or another group, as a member. */
+/** Whom to invite to a group: a user, or another group, as a member. */
 enum Invitee(val kind: String):
 
   /**
-    * A person, named by their username.
+    * A user, named by their username.
     *
     * @param username
-    *   The username of the person to invite.
+    *   The username of the user to invite.
     */
-  case Person(username: String) extends Invitee(Invitee.personKind)
+  case User(username: String) extends Invitee(Invitee.userKind)
 
   /**
     * A group, to become a member of the group invited to.
@@ -246,8 +242,8 @@ enum Invitee(val kind: String):
 
 object Invitee:
 
-  /** The sent name of the kind of an [[Invitee.Person]]. */
-  val personKind: String = "person"
+  /** The sent name of the kind of an [[Invitee.User]]. */
+  val userKind: String = "user"
 
   /** The sent name of the kind of an [[Invitee.Group]]. */
   val groupKind: String = "group"
@@ -258,15 +254,15 @@ object Invitee:
       Decoder[String]
         .at("kind")
         .flatMap:
-          case `personKind` => Decoder[String].at("username").map(Person(_))
-          case `groupKind`  => Decoder[Long].at("id").map(Group(_))
-          case other        =>
+          case `userKind`  => Decoder[String].at("username").map(User(_))
+          case `groupKind` => Decoder[Long].at("id").map(Group(_))
+          case other       =>
             Decoder.failedWithMessage(s"Unknown kind of invitee `$other`."),
       Encoder
         .AsObject
         .instance:
-          case Person(username) => JsonObject(
-              "kind"     -> personKind.asJson,
+          case User(username) => JsonObject(
+              "kind"     -> userKind.asJson,
               "username" -> username.asJson,
             )
           case Group(id) => JsonObject(
@@ -319,5 +315,9 @@ object InviteStatus:
   * @param status
   *   Whether they were invited, joined at once, or were a member already.
   */
-final case class InviteResult(invitee: Holder, status: InviteStatus)
+final case class InviteResult
+  (
+    invitee: NamedSubject,
+    status: InviteStatus,
+  )
   derives Codec.AsObject

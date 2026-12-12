@@ -35,7 +35,7 @@ object AccountApi:
 
   /**
     * An endpoint that creates accounts managed by the signed-in user, or by a
-    * principal they may address, each joining a group they may change at once,
+    * subject they may address, each joining a group they may change at once,
     * and answers each with its password, this once.
     */
   val create: AuthApi.Secured[AccountCreation, List[CreatedAccount]] = AuthApi

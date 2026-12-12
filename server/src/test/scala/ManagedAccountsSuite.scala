@@ -5,9 +5,9 @@ import Fixtures.{cheap, enrol}
 import cats.effect.{IO, Ref}
 import com.alecdorrington.hecate.model.{
   Access, AccountCreation, AuthRefusal, CreatedAccount, Credentials, Gated,
-  GroupDetails, Holder, Manager, NewAccount, PasswordChange,
-  PasswordReplacement, PasswordSet, PasswordSetting, Principal, Recovery,
-  Resource, User, UsernameChange,
+  GroupDetails, Manager, NamedSubject, NewAccount, PasswordChange,
+  PasswordReplacement, PasswordSet, PasswordSetting, Recovery, Resource,
+  Subject, User, UsernameChange,
 }
 import munit.CatsEffectSuite
 import slick.dbio.DBIO
@@ -59,10 +59,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         assertEquals(
           listed.map(_.flatMap(_.managers)),
           Right(List.fill(2)(Manager(
-            Holder(
-              Principal.Person(coach.id),
-              Some("coach"),
-            ),
+            NamedSubject(Subject.User(coach.id), Some("coach")),
             Access.Own,
           ))),
         )
@@ -112,7 +109,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
           AccountCreation(
             List(NewAccount("Fay")),
             mine.id,
-            owner = Some(Principal.Person(stranger.id)),
+            owner = Some(Subject.User(stranger.id)),
           ),
         )
         short <- createIn(coach, NewAccount("Gus", Some("short")))
@@ -136,7 +133,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         assertEquals(
           owned,
-          Left(AuthRefusal.PrincipalMissing),
+          Left(AuthRefusal.SubjectMissing),
         )
         assertEquals(
           short,
@@ -309,7 +306,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         shared <- sharing.grant(
           coach,
           Resource.user(ada.id),
-          Principal.Group(staff.id),
+          Subject.Group(staff.id),
           Access.Edit,
         )
         owned <- service.create(
@@ -317,17 +314,17 @@ class ManagedAccountsSuite extends CatsEffectSuite:
           AccountCreation(
             List(NewAccount("Ben")),
             staff.id,
-            Some(Principal.Group(staff.id)),
+            Some(Subject.Group(staff.id)),
           ),
         )
       yield
         assertEquals(
           shared,
-          Left(AuthRefusal.PrincipalMissing),
+          Left(AuthRefusal.SubjectMissing),
         )
         assertEquals(
           owned,
-          Left(AuthRefusal.PrincipalMissing),
+          Left(AuthRefusal.SubjectMissing),
         )
 
   test("an editor renames and sets passwords; a viewer or stranger cannot"):
@@ -547,11 +544,11 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         assertEquals(
           managers.map(
-            _.map(manager => (manager.holder.principal, manager.access)),
+            _.map(manager => (manager.subject.subject, manager.access)),
           ),
           Right(List(
-            Principal.Person(coach.id)  -> Access.Own,
-            Principal.Person(helper.id) -> Access.Edit,
+            Subject.User(coach.id)  -> Access.Own,
+            Subject.User(helper.id) -> Access.Edit,
           )),
         )
         assertEquals(
@@ -590,7 +587,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         _      <- groups.join(coach.id, staff.id)
         _      <- grant(
           Resource.user(member.id),
-          Principal.Group(staff.id),
+          Subject.Group(staff.id),
           Access.Own,
         )
         own      <- permissions.access(member.id, Resource.user(member.id))
@@ -600,7 +597,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         selfMade <- sharing.grant(
           coach,
           Resource.user(coach.id),
-          Principal.Person(coach.id),
+          Subject.User(coach.id),
           Access.Own,
         )
         linked <- sharing.setLink(
@@ -639,15 +636,11 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         _ <- sharing.grant(
           coach,
           account,
-          Principal.Person(colleague.id),
+          Subject.User(colleague.id),
           Access.Own,
         )
-        _ <- reported
-        _ <- sharing.revoke(
-          coach,
-          account,
-          Principal.Person(coach.id),
-        )
+        _    <- reported
+        _    <- sharing.revoke(coach, account, Subject.User(coach.id))
         told <- reported
         hers <- service.list(colleague)
         his  <- service.list(coach)
@@ -798,19 +791,15 @@ object ManagedAccountsSuite:
         user: User,
         access: Access,
       )
-      : IO[Unit] = grant(
-      resource,
-      Principal.Person(user.id),
-      access,
-    )
+      : IO[Unit] = grant(resource, Subject.User(user.id), access)
 
     def grant
       (
         resource: Resource,
-        principal: Principal,
+        subject: Subject,
         access: Access,
       )
-      : IO[Unit] = Fixtures.grant(grants, db)(resource, principal, access)
+      : IO[Unit] = Fixtures.grant(grants, db)(resource, subject, access)
 
     /** Whatever has been told since last asked, oldest first, forgetting it. */
     def reported: IO[List[Affected]] = told.getAndSet(List.empty).map(_.reverse)

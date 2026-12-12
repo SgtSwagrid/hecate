@@ -4,8 +4,7 @@ package server
 import Fixtures.{cheap, enrol, grant}
 import cats.effect.{IO, Ref}
 import com.alecdorrington.hecate.model.{
-  Access, AuthRefusal, Group, GroupDetails, InviteCode, Principal, Resource,
-  User,
+  Access, AuthRefusal, Group, GroupDetails, InviteCode, Resource, Subject, User,
 }
 import munit.CatsEffectSuite
 import slick.dbio.DBIO
@@ -37,14 +36,14 @@ class SharingServiceSuite extends CatsEffectSuite:
         told    <- world.reported
       yield
         assertEquals(
-          shared.map(_.map(grant => grant.principal -> grant.access).toSet),
+          shared.map(_.map(grant => grant.subject -> grant.access).toSet),
           Right(Set(
             owner.person  -> Access.Own,
             reader.person -> Access.Edit,
           )),
         )
         assertEquals(
-          after.map(_.map(_.principal)),
+          after.map(_.map(_.subject)),
           Right(List(owner.person)),
         )
         // Those reached before are told only of a change taking access.
@@ -123,7 +122,7 @@ class SharingServiceSuite extends CatsEffectSuite:
         )
         assertEquals(handed, Right(()))
         assertEquals(
-          held.map(_.map(_.principal)),
+          held.map(_.map(_.subject)),
           Right(List(partner.person)),
         )
 
@@ -145,18 +144,18 @@ class SharingServiceSuite extends CatsEffectSuite:
           .grant(
             owner,
             book,
-            Principal.Group(404),
+            Subject.Group(404),
             Access.View,
           )
         held <- world.service.list(owner, book)
       yield
         assertEquals(
           refused,
-          Left(AuthRefusal.PrincipalMissing),
+          Left(AuthRefusal.SubjectMissing),
         )
         assertEquals(
           foreign,
-          Left(AuthRefusal.PrincipalMissing),
+          Left(AuthRefusal.SubjectMissing),
         )
         assertEquals(held.map(_.size), Right(1))
 
@@ -209,7 +208,7 @@ class SharingServiceSuite extends CatsEffectSuite:
         reader <- world.signUp("reader")
         club   <- world.groups.create(owner.id, GroupDetails("Book club"))
         _      <- enrol(world.groups, owner, club.id, reader)
-        _      <- world.service.grant(owner, book, club.principal, Access.Own)
+        _      <- world.service.grant(owner, book, club.subject, Access.Own)
         _      <- world.service.revoke(owner, book, owner.person)
         _      <- world.reported
         gone   <- world.groupService.delete(owner, club.id)
@@ -218,7 +217,7 @@ class SharingServiceSuite extends CatsEffectSuite:
       yield
         assertEquals(gone, Right(()))
         assertEquals(
-          held.map(_.map(grant => grant.principal -> grant.access)),
+          held.map(_.map(grant => grant.subject -> grant.access)),
           Right(List(owner.person -> Access.Own)),
         )
         assert(
@@ -237,8 +236,8 @@ class SharingServiceSuite extends CatsEffectSuite:
             owner.id,
             GroupDetails("Panel", List(club.id)),
           )
-        _    <- world.service.grant(owner, book, club.principal, Access.Own)
-        _    <- world.service.grant(owner, book, panel.principal, Access.Own)
+        _    <- world.service.grant(owner, book, club.subject, Access.Own)
+        _    <- world.service.grant(owner, book, panel.subject, Access.Own)
         _    <- world.service.revoke(owner, book, owner.person)
         _    <- world.groups.delete(owner.id, panel.id)
         kept <- world.service.list(owner, book)
@@ -250,7 +249,7 @@ class SharingServiceSuite extends CatsEffectSuite:
           Left(AuthRefusal.ResourceMissing("book")),
         )
         assertEquals(
-          held.map(_.map(grant => grant.principal -> grant.access)),
+          held.map(_.map(grant => grant.subject -> grant.access)),
           Right(List(owner.person -> Access.Own)),
         )
 
@@ -261,18 +260,18 @@ class SharingServiceSuite extends CatsEffectSuite:
         partner <- world.signUp("partner")
         club    <- world.groups.create(owner.id, GroupDetails("Book club"))
         _       <- enrol(world.groups, owner, club.id, partner)
-        _       <- world.service.grant(owner, book, club.principal, Access.Own)
+        _       <- world.service.grant(owner, book, club.subject, Access.Own)
         _       <- world.service.grant(owner, book, partner.person, Access.Own)
         _       <- world.service.revoke(owner, book, owner.person)
         // A resource that no longer exists passes to nobody either.
-        _ <- grant(world.grants, world.db)(lost, club.principal, Access.Own)
+        _      <- grant(world.grants, world.db)(lost, club.subject, Access.Own)
         handed <- world.groups.delete(owner.id, club.id)
         held   <- world.service.list(partner, book)
         gone   <- world.grants.over(lost)
       yield
         assertEquals(handed, List.empty)
         assertEquals(
-          held.map(_.map(_.principal)),
+          held.map(_.map(_.subject)),
           Right(List(partner.person)),
         )
         assertEquals(gone, List.empty)
@@ -294,13 +293,13 @@ object SharingServiceSuite:
 
   extension (user: User)
 
-    /** The user as a principal. */
-    private def person: Principal = Principal.Person(user.id)
+    /** The user as a subject. */
+    private def person: Subject = Subject.User(user.id)
 
   extension (group: Group)
 
-    /** The group as a principal. */
-    private def principal: Principal = Principal.Group(group.id)
+    /** The group as a subject. */
+    private def subject: Subject = Subject.Group(group.id)
 
   /**
     * The service under test and the stores beneath it, over one fresh database,

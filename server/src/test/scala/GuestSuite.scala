@@ -6,7 +6,7 @@ import cats.effect.IO
 import cats.syntax.all.*
 import com.alecdorrington.hecate.api.Protocol
 import com.alecdorrington.hecate.model.{
-  AuthRefusal, Credentials, PasswordChange, Principal, User,
+  AuthRefusal, Credentials, PasswordChange, Subject, User,
 }
 import munit.CatsEffectSuite
 import slick.dbio.DBIO
@@ -227,7 +227,7 @@ object GuestSuite:
         users,
         groups,
         grants,
-        (_: Seq[Principal]) => DBIO.unit,
+        (_: Seq[Subject]) => DBIO.unit,
       )
       check(World(
         users,

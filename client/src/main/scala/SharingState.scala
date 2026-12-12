@@ -1,7 +1,7 @@
 package com.alecdorrington.hecate
 package client
 
-import com.alecdorrington.hecate.model.{Access, Grant, InviteLink, Principal}
+import com.alecdorrington.hecate.model.{Access, Grant, InviteLink, Subject}
 import com.raquo.laminar.api.L.*
 import io.circe.{Decoder, Json}
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -46,8 +46,8 @@ final class SharingState
   val grants: Signal[List[Grant]] = read[List[Grant]](base, regrants.events)
     .startWith(List.empty)
 
-  /** The principals holding any access, for a checklist of recipients. */
-  val holders: Signal[Set[Principal]] = grants.map(_.map(_.principal).toSet)
+  /** The subjects holding any access, for a checklist of recipients. */
+  val holders: Signal[Set[Subject]] = grants.map(_.map(_.subject).toSet)
 
   /** The resource's invite link, if any, read again after each change. */
   val link: Signal[Option[InviteLink]] =
@@ -59,22 +59,22 @@ final class SharingState
   val error: Signal[Option[String]] = failures.events.startWith(None)
 
   /**
-    * The access one principal holds, if any.
+    * The access one subject holds, if any.
     *
-    * @param principal
+    * @param subject
     *   The user or group.
     *
     * @return
     *   A signal of the access they hold.
     */
-  def accessOf(principal: Principal): Signal[Option[Access]] =
-    grants.map(_.find(_.principal == principal).map(_.access))
+  def accessOf(subject: Subject): Signal[Option[Access]] =
+    grants.map(_.find(_.subject == subject).map(_.access))
 
   /**
-    * Grants a principal exactly the given access, or withdraws theirs, with any
+    * Grants a subject exactly the given access, or withdraws theirs, with any
     * refusal reported through [[error]].
     *
-    * @param principal
+    * @param subject
     *   The user or group.
     *
     * @param access
@@ -83,13 +83,8 @@ final class SharingState
     * @return
     *   A stream making the change when followed, emitting once it is done.
     */
-  def share
-    (
-      principal: Principal,
-      access: Option[Access],
-    )
-    : EventStream[Unit] =
-    val url     = s"$base/${ principal.kind }/${ principal.id }"
+  def share(subject: Subject, access: Option[Access]): EventStream[Unit] =
+    val url     = s"$base/${ subject.kind }/${ subject.id }"
     val request = access match
       case Some(level) => Fetch.put(url, body = level)
       case None        => Fetch.delete(url)

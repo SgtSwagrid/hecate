@@ -64,6 +64,32 @@ final class AuthTablesSuite extends CatsEffectSuite:
           assertEquals(stored.size, 2)
           assertEquals(left, Seq(None, None, None))
 
+  test("grants of earlier versions name their holders as subjects"):
+    import TestDb.tables.profile.api.*
+    val tables                           = TestDb.tables
+    val name                             = tables.grants.baseTableRow.tableName
+    def rename(from: String, to: String) =
+      sqlu"""ALTER TABLE "#$name" RENAME COLUMN "#$from" TO "#$to""""
+    TestDb
+      .open("schema-subjects")
+      .use: db =>
+        for
+          // As an earlier version stored them.
+          _ <- db.run(DBIO.seq(
+            rename("subject_kind", "principal_kind"),
+            rename("subject_id", "principal_id"),
+            sqlu"""INSERT INTO "#$name" ("resource_kind", "resource_id", "principal_kind", "principal_id", "access") VALUES ('document', 1, 'person', 7, 'own'), ('document', 1, 'group', 3, 'view')""",
+          ))
+          _      <- db.run(tables.createIfNotExists)
+          _      <- db.run(tables.createIfNotExists)
+          stored <- db.run(
+            tables.grants.map(row => (row.subjectKind, row.subjectId)).result,
+          )
+        yield assertEquals(
+          stored.toSet,
+          Set(("user", 7L), ("group", 3L)),
+        )
+
   /** Checked in the SQL, as every other suite runs on H2 and cannot notice. */
   test("rows are locked on H2, and read unlocked on SQLite, which has none"):
     assert(Written(H2Profile).lockedUser.contains("for update"))

@@ -7,12 +7,12 @@ import com.alecdorrington.hecate.api.Protocol.{
 import com.alecdorrington.hecate.model.{
   Access, AccountCreation, AuthRules, CreatedAccount, Credentials, EmailChange,
   EmailConfirmation, EmailStatus, Gated, Grant, Group, GroupDetails,
-  GroupInvitation, GroupRename, Guest, Holder, Invitation, Invitee, InviteLink,
+  GroupInvitation, GroupRename, Guest, Invitation, Invitee, InviteLink,
   InviteResult, InviteStatus, JoinableGroup, LinkPreview, LinkTarget,
-  ManagedAccount, ManagedGroup, Manager, Membership, NewAccount, PasswordChange,
-  PasswordCheck, PasswordReplacement, PasswordReset, PasswordResetRequest,
-  PasswordSet, PasswordSetting, Permitted, Principal, Recovery, RecoveryCodes,
-  Resource, User, UsernameChange, Welcome,
+  ManagedAccount, ManagedGroup, Manager, Membership, NamedSubject, NewAccount,
+  PasswordChange, PasswordCheck, PasswordReplacement, PasswordReset,
+  PasswordResetRequest, PasswordSet, PasswordSetting, Permitted, Recovery,
+  RecoveryCodes, Resource, Subject, User, UsernameChange, Welcome,
 }
 import sttp.tapir.{FieldName, Schema, SchemaType, Validator}
 
@@ -56,7 +56,7 @@ object Schemas:
         Schema
           .string
           .validate(Validator.enumeration(
-            List(Invitee.personKind, Invitee.groupKind),
+            List(Invitee.userKind, Invitee.groupKind),
           )),
         invitee => Some(invitee.kind),
       ),
@@ -64,8 +64,8 @@ object Schemas:
         FieldName("username"),
         summon[Schema[String]].asOption,
         {
-          case Invitee.Person(username) => Some(Some(username))
-          case _                        => None
+          case Invitee.User(username) => Some(Some(username))
+          case _                      => None
         },
       ),
       SchemaType.SProductField[Invitee, Option[Long]](
@@ -97,30 +97,30 @@ object Schemas:
   given Schema[Resource]   = Schema.derived
   given Schema[InviteLink] = Schema.derived
 
-  /** The schema of a principal as its codec sends it: its kind, then its id. */
-  given Schema[Principal] = Schema(
+  /** The schema of a subject as its codec sends it: its kind, then its id. */
+  given Schema[Subject] = Schema(
     SchemaType.SProduct(List(
-      SchemaType.SProductField[Principal, String](
+      SchemaType.SProductField[Subject, String](
         FieldName("kind"),
         Schema
           .string
           .validate(Validator.enumeration(List(
-            Principal.personKind,
-            Principal.groupKind,
-            Principal.systemKind,
+            Subject.userKind,
+            Subject.groupKind,
+            Subject.systemKind,
           ))),
-        principal => Some(principal.kind),
+        subject => Some(subject.kind),
       ),
-      SchemaType.SProductField[Principal, Long](
+      SchemaType.SProductField[Subject, Long](
         FieldName("id"),
         Schema.schemaForLong,
-        principal => Some(principal.id),
+        subject => Some(subject.id),
       ),
     )),
-    Some(Schema.SName("Principal")),
+    Some(Schema.SName("Subject")),
   )
 
-  given Schema[Holder] = Schema.derived
+  given Schema[NamedSubject] = Schema.derived
 
   given Schema[InviteResult] = Schema.derived
 

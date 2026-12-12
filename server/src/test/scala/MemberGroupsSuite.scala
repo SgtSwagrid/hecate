@@ -6,8 +6,8 @@ import cats.effect.IO
 import cats.syntax.all.*
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  Access, Group, GroupDetails, GroupInvitation, InviteStatus, Principal,
-  Resource, User,
+  Access, Group, GroupDetails, GroupInvitation, InviteStatus, Resource, Subject,
+  User,
 }
 import munit.CatsEffectSuite
 
@@ -361,7 +361,7 @@ class MemberGroupsSuite extends CatsEffectSuite:
         grants = GrantStore(TestDb.tables, db)
         _ <- Fixtures.grant(grants, db)(
           Resource("book", 1),
-          Principal.Group(club.id),
+          Subject.Group(club.id),
           Access.View,
         )
         holders <- Permissions(groups, grants).holders(Resource("book", 1))

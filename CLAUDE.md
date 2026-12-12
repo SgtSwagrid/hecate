@@ -14,7 +14,7 @@ Keep it concise and actionable.
 This is Hecate, a Scala 3 library for user accounts, sign-in sessions, user groups that may be members of one another, and permissions,
 for full stack websites built on Slick, Cats Effect and Laminar, and optionally Tapir. It is still a prototype.
 
-- `core` (`com.alecdorrington.hecate`, JVM + JS) - the model (`User`, `Caller`, `Group`, `Principal`, `Access`,
+- `core` (`com.alecdorrington.hecate`, JVM + JS) - the model (`User`, `Caller`, `Group`, `Subject`, `Access`,
   `Grant`, `Resource`, `Permitted`, `Gated`, `AuthRefusal`), the wording of what the library says (`i18n/Wording`)
   and `api/Protocol`, what every server and client agree on whatever serves the requests: the cookies' names, and
   the bounds on the text a request carries.
@@ -27,7 +27,10 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   It opens no database but takes a `Transactor`; its tables are defined against a `JdbcProfile` passed to `AuthTables`
   rather than a fixed one, so identifiers go through the `prefix` parameter, never string literals; and it deletes
   nothing of the host's, taking instead a cascade hook run inside its own deletion transactions.
-  It creates its own tables (`AuthTables.createIfNotExists`) and has no migrations.
+  It creates its own tables (`AuthTables.createIfNotExists`), which also brings the tables of earlier
+  versions to the current shape by one-time upgrades, each recognising the old shape from the database's
+  metadata (or its rows) and safe to run again. A change to a table's shape or to stored values comes with
+  one such upgrade; there is no record of which have run, so add one once upgrades start depending on each other.
   Every row lock goes through `AuthTables.locked`, never `.forUpdate` itself: Slick's SQLite profile
   lacks the capability yet still writes `FOR UPDATE`, which SQLite refuses. `Passwords` is told every
   iteration count (`AuthPolicy.hashIterations`, for new hashes, rehashing and the decoy alike), and
@@ -38,12 +41,12 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   A group is a resource (`Resource.group`, kind `Resource.groupKind`, reserved): grants over it decide
   who manages it (`View` sees who is in it, `Edit` changes that and the group, `Own` deletes and shares
   it), its creator first holding `Own`; there is no owner column, and below the level an action needs a
-  group is `GroupMissing`. `Principal.System` is a third principal, stored by its kind (never matched by
+  group is `GroupMissing`. `Subject.System` is a third subject, stored by its kind (never matched by
   a name): `GroupStore` takes `operators` (email addresses), and a user whose *confirmed* address is
-  among them acts for it. `GroupStore.principalsOf` (the user, every enclosing group, and the system)
-  is the one place a user's principals are worked out, and `usersOf` the one place they are expanded
-  back; `Permissions` goes through both. The system's case passes a literal to `Principal`: an enum's
-  singleton case is made before its companion's strings are set, so `Principal.systemKind` would be
+  among them acts for it. `GroupStore.subjectsOf` (the user, every enclosing group, and the system)
+  is the one place a user's subjects are worked out, and `usersOf` the one place they are expanded
+  back; `Permissions` goes through both. The system's case passes a literal to `Subject`: an enum's
+  singleton case is made before its companion's strings are set, so `Subject.systemKind` would be
   null there. Groups are joined by invitation (which records who sent it), by a request a manager
   admits (only of a group the asker can see: public, or within one they belong to), or by an
   invite link. One group sits inside another only as its *member* (`group_member_groups`), of as
@@ -51,7 +54,7 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   only a group the inviter can see, `group_group_invitations`), accepted by whoever may `Edit` it,
   ended by either side's managers, or made in place (`GroupDetails.memberOf`, each needing `Edit`,
   else `ParentGroupMissing`). Every walk upwards (`enclosure`, `climbs`) or downwards (`within`)
-  follows that one relation, so principals, grants, `membersWithin`, joinable groups and
+  follows that one relation, so subjects, grants, `membersWithin`, joinable groups and
   `Membership.enclosing` (outermost first, `GroupStore.above`) all read it. No group is ever within
   itself: every join first locks the member and every group enclosing the other
   (`lockEnclosing`, grown until stable), then checks (`ensureOutside`), which a concurrent ring
@@ -65,7 +68,7 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   to a resource grants its level through `GrantStore.raise`, under the row lock the host's `resources` hook takes.
   `SharingService` lets a resource's owners, a group's included (by the host's `access` hook, else stored grants), see and change who
   holds it and manage its link, under the same lock: a resource is never left with nobody holding `Own`
-  (`SharingService.orphans`, checked inside the locked transaction), no link grants `Own`, and only a principal
+  (`SharingService.orphans`, checked inside the locked transaction), no link grants `Own`, and only a subject
   the owner may address (`GroupStore.mayAddress`) is granted anything; a change to a group's grants is told as
   `Affected.Groups` (`GroupStore.grantsChanged`), as members see its owners. Deleting a group (`Own`) deletes it alone:
   each member group becomes a member of every group the deleted one was a member of (`lift`, over `GroupStore.bridged`,
@@ -84,7 +87,7 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   own account (`ownAccount`, also leaving them out of `levels`, `accessible` and `holders`), `SharingService`
   refuses a grant to a user over their own account, and the service refuses acting on oneself, all as
   `ManagingSelf`. A group is never granted anything over an account, nor owns one at creation
-  (`PrincipalMissing`), as each member would manage it. While managed, `AccountStore.deleteOwn` refuses the
+  (`SubjectMissing`), as each member would manage it. While managed, `AccountStore.deleteOwn` refuses the
   user (`AccountManaged`). `AccountService.deleteUnless` lets a host object to a manager's deletion, read under
   the account's row lock before anything is written (`AccountStore.deleting`). Consent to join a
   group may be given by whoever may change the person's account (`GroupStore.consentsFor`: `accept`,
@@ -104,8 +107,7 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   `Protocol.replacementStatus` (403), and the user signs in through `AuthService.replacePassword` with a different
   password of their own. `UserStore.reset`, every path by which a user sets their own password, stamps the
   row replaced, and keeps it: whoever hands a password over can use it first, so its user always sees every
-  password set for them (`UserStore.passwordsSetFor`, `GET /api/auth/passwords-set`). Hecate adds tables but never changes existing ones, as
-  hosts pin its layout and it has no migrations.
+  password set for them (`UserStore.passwordsSetFor`, `GET /api/auth/passwords-set`).
   Email is off unless the host passes `AuthService` a `Mailing`: its `Mailer` (`Mailer.logged` for development, `smtp`'s
   `SmtpMailer`, or the host's own), the site's name, the pages the links lead to (built from the host's own base URL, never the `Host`
   header) and the wording the mail is written in. `users.email` holds an address only once the link sent to it
@@ -132,8 +134,8 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
 - `tapir` (`com.alecdorrington.hecate.tapir`, JVM + JS) - the Tapir endpoint descriptions (`AuthApi`, `GroupApi`,
   `LinkApi`, `SharingApi.of(segment)` per kind of resource), and `Schemas`, public so that a host's own
   endpoints carrying the model import them rather than derive their own (the hand-written codecs' shapes, as
-  `Principal`'s and `Gated`'s, are described only here), whose schemas bound text as `Protocol` does;
-  `Principals.path` is a principal in a path.
+  `Subject`'s and `Gated`'s, are described only here), whose schemas bound text as `Protocol` does;
+  `Subjects.path` is a subject in a path.
 - `server-tapir` (`com.alecdorrington.hecate.server.tapir`) - the services served as those endpoints: `AuthEndpoints`
   (with `authenticate`, the security logic of every endpoint built on `AuthApi.secured`, and the wording every refusal
   is written in), `GroupEndpoints`, `LinkEndpoints` and `SharingEndpoints`. Only `tapir` and `server-tapir` depend on Tapir: keep it

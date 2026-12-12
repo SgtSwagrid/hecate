@@ -3,16 +3,16 @@ package server
 
 import cats.effect.IO
 import com.alecdorrington.hecate.model.{
-  Access, AuthRefusal, Grant, Group, GroupDetails, GroupInvitation, Holder,
-  Invitation, InviteStatus, JoinableGroup, LinkTarget, ManagedGroup, Manager,
-  Membership, Principal, Resource, User,
+  Access, AuthRefusal, Grant, Group, GroupDetails, GroupInvitation, Invitation,
+  InviteStatus, JoinableGroup, LinkTarget, ManagedGroup, Manager, Membership,
+  NamedSubject, Resource, Subject, User,
 }
 import java.sql.SQLException
 import slick.dbio.DBIO
 
 /**
   * A store of user groups, their memberships, invitations and requests to join,
-  * and of the principals each user acts as.
+  * and of the subjects each user acts as.
   *
   * A group is a resource ([[Resource.group]]), and grants over it decide who
   * manages it: [[Access.View]] to see who is in it, [[Access.Edit]] to change
@@ -61,13 +61,13 @@ import slick.dbio.DBIO
   *
   * @param operators
   *   The email addresses of the users who act for the system
-  *   ([[Principal.System]]), matched in any case, and only once confirmed.
+  *   ([[Subject.System]]), matched in any case, and only once confirmed.
   */
 final class GroupStore
   (
     tables: AuthTables,
     db: Transactor,
-    cascade: Seq[Principal] => DBIO[Unit] = _ => DBIO.unit,
+    cascade: Seq[Subject] => DBIO[Unit] = _ => DBIO.unit,
     resources: Resource => DBIO[Option[String]] = GroupStore.everywhere,
     operators: Set[String] = Set.empty,
   ):
@@ -123,25 +123,25 @@ final class GroupStore
     else resources(resource)
 
   /**
-    * Lists the principals a user acts as: themselves, every group they belong
-    * to ([[enclosing]]), and [[Principal.System]] if their confirmed email
-    * address is among the operators'.
+    * Lists the subjects a user acts as: themselves, every group they belong to
+    * ([[enclosing]]), and [[Subject.System]] if their confirmed email address
+    * is among the operators'.
     *
     * @param user
     *   The identifier of the user.
     *
     * @return
-    *   An effect producing the principals, the user first.
+    *   An effect producing the subjects, the user first.
     */
-  def principalsOf(user: Long): IO[List[Principal]] = db.run(principalsAt(user))
+  def subjectsOf(user: Long): IO[List[Subject]] = db.run(subjectsAt(user))
 
-  /** As [[principalsOf]], in the caller's transaction. */
-  private[server] def principalsAt(user: Long): DBIO[List[Principal]] =
+  /** As [[subjectsOf]], in the caller's transaction. */
+  private[server] def subjectsAt(user: Long): DBIO[List[Subject]] =
     for
       groups <- enclosingAt(user)
       system <- actsForSystem(user)
-    yield (Principal.Person(user) :: groups.map(Principal.Group(_))) ++
-      Option.when(system)(Principal.System)
+    yield (Subject.User(user) :: groups.map(Subject.Group(_))) ++
+      Option.when(system)(Subject.System)
 
   private def actsForSystem(user: Long): DBIO[Boolean] =
     if acting.isEmpty then DBIO.successful(false)
@@ -155,20 +155,20 @@ final class GroupStore
         .map(_.flatten.exists(acting))
 
   /**
-    * Finds every user some principals reach: the people themselves, the members
+    * Finds every user some subjects reach: the people themselves, the members
     * of the groups or of any group within them, and everyone acting for the
     * system. In the caller's transaction.
     */
-  private[server] def usersOf(principals: Seq[Principal]): DBIO[Set[Long]] =
+  private[server] def usersOf(subjects: Seq[Subject]): DBIO[Set[Long]] =
     for
-      members <- membersBeneath(principals.collect { case Principal.Group(id) =>
+      members <- membersBeneath(subjects.collect { case Subject.Group(id) =>
         id
       })
       system <-
-        if principals.contains(Principal.System) then operatorIds
+        if subjects.contains(Subject.System) then operatorIds
         else DBIO.successful(Set.empty[Long])
-    yield members.toSet ++ system ++ principals.collect {
-      case Principal.Person(id) => id
+    yield members.toSet ++ system ++ subjects.collect { case Subject.User(id) =>
+      id
     }
 
   private def operatorIds: DBIO[Set[Long]] =
@@ -189,9 +189,9 @@ final class GroupStore
     */
   def managed(user: Long): IO[List[ManagedGroup]] = db.run:
     for
-      principals <- principalsAt(user)
-      levels     <- grants.levelsAt(principals, Resource.groupKind)
-      groups     <- rowsOf(levels.keys.toSeq)
+      subjects <- subjectsAt(user)
+      levels   <- grants.levelsAt(subjects, Resource.groupKind)
+      groups   <- rowsOf(levels.keys.toSeq)
       ids = groups.map(_.id)
       enrolled   <- usersIn(memberPairs, ids)
       invited    <- usersIn(invitationPairs, ids)
@@ -274,9 +274,9 @@ final class GroupStore
     * Whoever holds `Own` over each group, the system first, then people by
     * username, then groups by name; groups nobody owns are absent.
     */
-  private def ownersOf(groups: Seq[Long]): DBIO[Map[Long, List[Holder]]] =
+  private def ownersOf(groups: Seq[Long]): DBIO[Map[Long, List[NamedSubject]]] =
     managersAt(Resource.groupKind, groups, Access.Own).map(
-      _.view.mapValues(_.map(_.holder).distinct).toMap,
+      _.view.mapValues(_.map(_.subject).distinct).toMap,
     )
 
   /**
@@ -294,18 +294,18 @@ final class GroupStore
     : DBIO[Map[Long, List[Manager]]] =
     for
       holding <- grants.grantedAt(kind, ids, least)
-      held = holding.map(_.principal)
-      people <- usernames(held.collect { case Principal.Person(id) => id })
-      named  <- namesAt(held.collect { case Principal.Group(id) => id })
+      held = holding.map(_.subject)
+      people <- usernames(held.collect { case Subject.User(id) => id })
+      named  <- namesAt(held.collect { case Subject.Group(id) => id })
     yield holding
       .groupMap(_.resource.id)(grant =>
         Manager(
-          Holder(
-            grant.principal,
-            grant.principal match
-              case Principal.Person(id) => people.get(id)
-              case Principal.Group(id)  => named.get(id)
-              case Principal.System     => None,
+          NamedSubject(
+            grant.subject,
+            grant.subject match
+              case Subject.User(id)  => people.get(id)
+              case Subject.Group(id) => named.get(id)
+              case Subject.System    => None,
           ),
           grant.access,
         ),
@@ -314,7 +314,7 @@ final class GroupStore
       .mapValues(
         _.distinct
           .sortBy(manager =>
-            (-manager.access.ordinal, GroupStore.holderOrder(manager.holder)),
+            (-manager.access.ordinal, GroupStore.subjectOrder(manager.subject)),
           ),
       )
       .toMap
@@ -412,11 +412,11 @@ final class GroupStore
     */
   def joinable(user: Long): IO[List[JoinableGroup]] = db.run:
     for
-      direct     <- directOf(user)
-      nested     <- within(direct)
-      principals <- principalsAt(user)
-      managing   <- grants.accessibleAt(
-        principals,
+      direct   <- directOf(user)
+      nested   <- within(direct)
+      subjects <- subjectsAt(user)
+      managing <- grants.accessibleAt(
+        subjects,
         Resource.groupKind,
         Access.Edit,
       )
@@ -560,7 +560,7 @@ final class GroupStore
     for
       groups   <- enclosingAt(user)
       managers <- grants.grantedAt(Resource.groupKind, groups, Access.Edit)
-      users    <- usersOf(managers.map(_.principal).distinct)
+      users    <- usersOf(managers.map(_.subject).distinct)
     yield users
 
   /**
@@ -610,7 +610,7 @@ final class GroupStore
           GroupRow(0, details.name)
         _ <- grants.grant(Grant(
           Resource.group(id),
-          Principal.Person(user),
+          Subject.User(user),
           Access.Own,
         ))
         _ <- addMemberGroups(outer.map((_, id)))
@@ -657,13 +657,13 @@ final class GroupStore
   def delete(user: Long, id: Long): IO[List[(Resource, Set[Long])]] = db.run(
     (
       for
-        principals <- principalsAt(user)
-        guessed    <- doomedAt(principals, id)
-        locked     <- lockResources(guessed, Set.empty)
-        _          <- tables.lockUser(user)
-        _          <- lockAround(guessed, Set.empty)
-        doomed     <- doomedAt(principals, id)
-        _          <- refuseUnless(
+        subjects <- subjectsAt(user)
+        guessed  <- doomedAt(subjects, id)
+        locked   <- lockResources(guessed, Set.empty)
+        _        <- tables.lockUser(user)
+        _        <- lockAround(guessed, Set.empty)
+        doomed   <- doomedAt(subjects, id)
+        _        <- refuseUnless(
           doomed.nonEmpty,
           AuthRefusal.GroupMissing,
         )
@@ -675,12 +675,10 @@ final class GroupStore
     ).transactionally,
   )
 
-  /** The group, if it exists and the principals own it, or nothing. */
-  private def doomedAt
-    (principals: Seq[Principal], group: Long)
-    : DBIO[Seq[Long]] =
+  /** The group, if it exists and the subjects own it, or nothing. */
+  private def doomedAt(subjects: Seq[Subject], group: Long): DBIO[Seq[Long]] =
     for
-      level <- grants.accessOf(principals, Resource.group(group))
+      level <- grants.accessOf(subjects, Resource.group(group))
       found <- tables.groups.filter(_.id === group).exists.result
     yield if found && level.contains(Access.Own) then Seq(group) else Seq.empty
 
@@ -763,8 +761,8 @@ final class GroupStore
         )
         offered <- offer(user, group, invitee.id)
       yield Offer(
-        Holder(
-          Principal.Person(invitee.id),
+        NamedSubject(
+          Subject.User(invitee.id),
           Some(invitee.username),
         ),
         offered._1,
@@ -807,10 +805,7 @@ final class GroupStore
           _       <- ensureOutside(group, invitee)
           offered <- offerGroup(user, group, invitee)
         yield Offer(
-          Holder(
-            Principal.Group(invitee),
-            Some(row.name),
-          ),
+          NamedSubject(Subject.Group(invitee), Some(row.name)),
           offered._1,
           offered._2,
         )
@@ -918,9 +913,9 @@ final class GroupStore
     */
   def groupInvitations(user: Long): IO[List[GroupInvitation]] = db.run:
     for
-      principals <- principalsAt(user)
-      editable   <- grants.accessibleAt(
-        principals,
+      subjects <- subjectsAt(user)
+      editable <- grants.accessibleAt(
+        subjects,
         Resource.groupKind,
         Access.Edit,
       )
@@ -1076,7 +1071,7 @@ final class GroupStore
         Seq(group),
         Access.Edit,
       )
-      .flatMap(holding => usersOf(holding.map(_.principal).distinct))
+      .flatMap(holding => usersOf(holding.map(_.subject).distinct))
 
   /**
     * Whom a change to a group's membership in another concerns: everyone who
@@ -1348,7 +1343,7 @@ final class GroupStore
       rows <- rowsOf(groups.distinct)
       ids = rows.map(_.id)
       holding    <- grants.grantedAt(Resource.groupKind, ids, Access.View)
-      managers   <- usersOf(holding.map(_.principal).distinct)
+      managers   <- usersOf(holding.map(_.subject).distinct)
       enclosing  <- enclosure(ids)
       enrolled   <- pairsIn(memberPairs, enclosing.toSeq)
       invitees   <- pairsIn(invitationPairs, ids)
@@ -1391,9 +1386,9 @@ final class GroupStore
   private[server] def aroundDoomed(user: Long, group: Long): IO[Seq[Long]] = db
     .run:
       for
-        principals <- principalsAt(user)
-        doomed     <- doomedAt(principals, group)
-        edges      <- edgesAt(doomed)
+        subjects <- subjectsAt(user)
+        doomed   <- doomedAt(subjects, group)
+        edges    <- edgesAt(doomed)
       yield (doomed ++ edges.flatMap((outer, member) => Seq(outer, member)))
         .distinct
 
@@ -1471,7 +1466,7 @@ final class GroupStore
   private def lockResources
     (doomed: Seq[Long], locked: Set[Resource])
     : DBIO[Set[Resource]] = grants
-    .ownedByAny(doomed.map(Principal.Group(_)))
+    .ownedByAny(doomed.map(Subject.Group(_)))
     .flatMap(owned =>
       val others = owned.filterNot(GroupStore.among(doomed))
       DBIO
@@ -1486,7 +1481,7 @@ final class GroupStore
   private def handOver
     (user: Long, doomed: Seq[Long])
     : DBIO[List[(Resource, Set[Long])]] = grants
-    .ownedSolelyBy(doomed.map(Principal.Group(_)))
+    .ownedSolelyBy(doomed.map(Subject.Group(_)))
     .flatMap(orphaned =>
       DBIO
         .sequence(
@@ -1507,7 +1502,7 @@ final class GroupStore
                         else
                           grants.grant(Grant(
                             resource,
-                            Principal.Person(user),
+                            Subject.User(user),
                             Access.Own,
                           ))
                     yield Some(resource -> formerly),
@@ -1533,7 +1528,7 @@ final class GroupStore
     */
   private def deleteGroups(doomed: Seq[Long]): DBIO[Unit] =
     ifAny(doomed)(()): gone =>
-      val principals = gone.map(Principal.Group(_))
+      val subjects = gone.map(Subject.Group(_))
       for
         _ <- tables.members.filter(_.groupId inSet gone).delete
         _ <- tables.invitations.filter(_.groupId inSet gone).delete
@@ -1547,10 +1542,10 @@ final class GroupStore
           .filter(row => (row.groupId inSet gone) || (row.inviteeId inSet gone))
           .delete
         _ <- links.deleteToGroups(gone)
-        _ <- grants.revokeHeldBy(principals)
+        _ <- grants.revokeHeldBy(subjects)
         _ <-
           DBIO.sequence(gone.map(id => grants.revokeOver(Resource.group(id))))
-        _ <- cascade(principals)
+        _ <- cascade(subjects)
         _ <- tables.groups.filter(_.id inSet gone).delete
       yield ()
 
@@ -1561,9 +1556,7 @@ final class GroupStore
     */
   private[server] def soleGroupsOf(user: Long): DBIO[Seq[Long]] =
     def grow(doomed: Set[Long]): DBIO[Set[Long]] = grants
-      .ownedSolelyBy(
-        Principal.Person(user) +: doomed.toSeq.map(Principal.Group(_)),
-      )
+      .ownedSolelyBy(Subject.User(user) +: doomed.toSeq.map(Subject.Group(_)))
       .flatMap: owned =>
         val found = owned.filter(_.kind == Resource.groupKind).map(_.id).toSet
         if found.subsetOf(doomed) then DBIO.successful(doomed)
@@ -1587,22 +1580,22 @@ final class GroupStore
     yield ()
 
   /**
-    * Lists the principals a user may address: themselves, the system if they
-    * act for it, the groups they may change, and those groups' accepted
-    * members. Invitees are excluded, as addressing someone gives them
-    * something, which needs a relation they agreed to.
+    * Lists the subjects a user may address: themselves, the system if they act
+    * for it, the groups they may change, and those groups' accepted members.
+    * Invitees are excluded, as addressing someone gives them something, which
+    * needs a relation they agreed to.
     *
     * @param user
     *   The identifier of the user.
     *
     * @return
-    *   An effect producing the principals, the user first.
+    *   An effect producing the subjects, the user first.
     */
-  def addressable(user: Long): IO[List[Principal]] = db.run:
+  def addressable(user: Long): IO[List[Subject]] = db.run:
     for
-      principals <- principalsAt(user)
-      groups     <- grants.accessibleAt(
-        principals,
+      subjects <- subjectsAt(user)
+      groups   <- grants.accessibleAt(
+        subjects,
         Resource.groupKind,
         Access.Edit,
       )
@@ -1619,36 +1612,35 @@ final class GroupStore
         .distinct
         .sortBy(identity)
         .result
-    yield (Principal.Person(user) ::
-      principals.filter(_ == Principal.System)) ++
-      existing.map(Principal.Group(_)) ++
-      members.filterNot(_ == user).map(Principal.Person(_))
+    yield (Subject.User(user) :: subjects.filter(_ == Subject.System)) ++
+      existing.map(Subject.Group(_)) ++
+      members.filterNot(_ == user).map(Subject.User(_))
 
   /**
-    * Checks whether [[addressable]] would list a principal.
+    * Checks whether [[addressable]] would list a subject.
     *
     * @param user
     *   The identifier of the user.
     *
-    * @param principal
-    *   The principal to address.
+    * @param subject
+    *   The subject to address.
     *
     * @return
-    *   An effect producing whether the user may address the principal.
+    *   An effect producing whether the user may address the subject.
     */
-  def mayAddress(user: Long, principal: Principal): IO[Boolean] =
-    db.run(mayAddressAt(user, principal))
+  def mayAddress(user: Long, subject: Subject): IO[Boolean] =
+    db.run(mayAddressAt(user, subject))
 
   /** As [[mayAddress]], in the caller's transaction. */
   private[server] def mayAddressAt
-    (user: Long, principal: Principal)
-    : DBIO[Boolean] = principal match
-    case Principal.Person(id) if id == user => DBIO.successful(true)
-    case Principal.Person(id)               =>
+    (user: Long, subject: Subject)
+    : DBIO[Boolean] = subject match
+    case Subject.User(id) if id == user => DBIO.successful(true)
+    case Subject.User(id)               =>
       for
-        principals <- principalsAt(user)
-        groups     <- grants.accessibleAt(
-          principals,
+        subjects <- subjectsAt(user)
+        groups   <- grants.accessibleAt(
+          subjects,
           Resource.groupKind,
           Access.Edit,
         )
@@ -1658,7 +1650,7 @@ final class GroupStore
           .exists
           .result
       yield found
-    case Principal.Group(id) => tables
+    case Subject.Group(id) => tables
         .groups
         .filter(_.id === id)
         .exists
@@ -1667,7 +1659,7 @@ final class GroupStore
           if found then levelAt(user, id).map(_.exists(_.includes(Access.Edit)))
           else DBIO.successful(false),
         )
-    case Principal.System => actsForSystem(user)
+    case Subject.System => actsForSystem(user)
 
   /**
     * Enrols people in a group the user may change, in the caller's transaction,
@@ -1731,7 +1723,7 @@ final class GroupStore
 
   /** The user's access to a group, in the caller's transaction. */
   private def levelAt(user: Long, group: Long): DBIO[Option[Access]] =
-    principalsAt(user).flatMap(grants.accessOf(_, Resource.group(group)))
+    subjectsAt(user).flatMap(grants.accessOf(_, Resource.group(group)))
 
   private def ensureLevel
     (
@@ -1882,11 +1874,11 @@ object GroupStore:
     yield (above, member)
 
   /** The system first, then people, then groups, each by name. */
-  private def holderOrder(holder: Holder): (Int, String) =
-    val rank = holder.principal match
-      case Principal.System    => 0
-      case Principal.Person(_) => 1
-      case Principal.Group(_)  => 2
+  private def subjectOrder(holder: NamedSubject): (Int, String) =
+    val rank = holder.subject match
+      case Subject.System   => 0
+      case Subject.User(_)  => 1
+      case Subject.Group(_) => 2
     (rank, holder.name.getOrElse(""))
 
   /**

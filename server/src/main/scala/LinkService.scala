@@ -5,7 +5,7 @@ import cats.effect.{IO, Ref}
 import cats.effect.std.Console
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
-  AuthRefusal, Grant, InviteCode, LinkPreview, LinkTarget, Principal, Resource,
+  AuthRefusal, Grant, InviteCode, LinkPreview, LinkTarget, Resource, Subject,
   User,
 }
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
@@ -199,11 +199,7 @@ final class LinkService
         again <- links.find(code)
         _     <-
           if again.flatMap(_._1.target).contains(target) then
-            grants.raise(Grant(
-              resource,
-              Principal.Person(user),
-              access,
-            ))
+            grants.raise(Grant(resource, Subject.User(user), access))
           else DBIO.failed(AuthProblem(AuthRefusal.LinkMissing))
       yield ()
 

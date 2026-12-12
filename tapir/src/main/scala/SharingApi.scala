@@ -1,7 +1,7 @@
 package com.alecdorrington.hecate
 package tapir
 
-import com.alecdorrington.hecate.model.{Access, Grant, InviteLink, Principal}
+import com.alecdorrington.hecate.model.{Access, Grant, InviteLink, Subject}
 import com.alecdorrington.hecate.tapir.Schemas.given
 import sttp.tapir.*
 import sttp.tapir.json.circe.*
@@ -9,7 +9,7 @@ import sttp.tapir.json.circe.*
 /**
   * Endpoints for sharing a resource and its invite link, alike for every kind
   * of resource. Each needs `Own` on it. A resource the caller may not see, or a
-  * principal they may not address, is reported as not found; access may be
+  * subject they may not address, is reported as not found; access may be
   * withdrawn from anyone, such as someone who followed the invite link.
   */
 object SharingApi:
@@ -21,10 +21,10 @@ object SharingApi:
     *   Lists the grants over a resource.
     *
     * @param grant
-    *   Replaces whatever access a principal holds over a resource.
+    *   Replaces whatever access a subject holds over a resource.
     *
     * @param revoke
-    *   Withdraws a principal's access over a resource.
+    *   Withdraws a subject's access over a resource.
     *
     * @param link
     *   Reads a resource's invite link, if any.
@@ -41,8 +41,8 @@ object SharingApi:
   final case class Endpoints
     (
       list: AuthApi.Secured[Long, List[Grant]],
-      grant: AuthApi.Secured[(Long, Principal, Access), Unit],
-      revoke: AuthApi.Secured[(Long, Principal), Unit],
+      grant: AuthApi.Secured[(Long, Subject, Access), Unit],
+      revoke: AuthApi.Secured[(Long, Subject), Unit],
       link: AuthApi.Secured[Long, Option[InviteLink]],
       setLink: AuthApi.Secured[(Long, Access), InviteLink],
       relink: AuthApi.Secured[Long, InviteLink],
@@ -63,8 +63,8 @@ object SharingApi:
     val inviteLink = "api" / segment / path[Long]("id") / "invite-link"
     Endpoints(
       AuthApi.secured.get.in(grants).out(jsonBody[List[Grant]]),
-      AuthApi.secured.put.in(grants / Principals.path).in(jsonBody[Access]),
-      AuthApi.secured.delete.in(grants / Principals.path),
+      AuthApi.secured.put.in(grants / Subjects.path).in(jsonBody[Access]),
+      AuthApi.secured.delete.in(grants / Subjects.path),
       AuthApi.secured.get.in(inviteLink).out(jsonBody[Option[InviteLink]]),
       AuthApi
         .secured

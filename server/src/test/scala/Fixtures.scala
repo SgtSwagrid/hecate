@@ -3,7 +3,7 @@ package server
 
 import cats.effect.IO
 import com.alecdorrington.hecate.model.{
-  Access, Credentials, Grant, Invitation, Principal, Resource, User,
+  Access, Credentials, Grant, Invitation, Resource, Subject, User,
 }
 
 object Fixtures:
@@ -51,14 +51,14 @@ object Fixtures:
     (grants: GrantStore, db: TestDb)
     (
       resource: Resource,
-      principal: Principal,
+      subject: Subject,
       access: Access,
     )
-    : IO[Unit] = db.run(grants.grant(Grant(resource, principal, access)))
+    : IO[Unit] = db.run(grants.grant(Grant(resource, subject, access)))
 
-  /** The principals a user acts as: themselves and the given groups. */
-  def reach(user: Long, groups: Long*): List[Principal] =
-    Principal.Person(user) :: groups.toList.map(Principal.Group(_))
+  /** The subjects a user acts as: themselves and the given groups. */
+  def reach(user: Long, groups: Long*): List[Subject] = Subject.User(user) ::
+    groups.toList.map(Subject.Group(_))
 
   def refusal(action: IO[?]): IO[Option[String]] = action
     .attempt

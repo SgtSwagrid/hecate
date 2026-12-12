@@ -2,7 +2,7 @@ package com.alecdorrington.hecate
 package server
 
 import cats.effect.IO
-import com.alecdorrington.hecate.model.{AuthRefusal, Principal, Resource}
+import com.alecdorrington.hecate.model.{AuthRefusal, Resource, Subject}
 import slick.dbio.DBIO
 
 /**
@@ -38,7 +38,7 @@ final class AccountStore
     users: UserStore,
     groups: GroupStore,
     grants: GrantStore,
-    cascade: Seq[Principal] => DBIO[Unit],
+    cascade: Seq[Subject] => DBIO[Unit],
   ):
 
   import tables.profile.api.*
@@ -108,13 +108,12 @@ final class AccountStore
   private def deleted(user: Long): DBIO[Unit] =
     for
       doomed <- groups.soleGroupsOf(user)
-      _      <- cascade(Seq(Principal.Person(user)))
-      _      <-
-        refuseOrphans(Principal.Person(user) +: doomed.map(Principal.Group(_)))
+      _      <- cascade(Seq(Subject.User(user)))
+      _ <- refuseOrphans(Subject.User(user) +: doomed.map(Subject.Group(_)))
       _ <- forget(user, doomed)
     yield ()
 
-  private def refuseOrphans(doomed: Seq[Principal]): DBIO[Unit] = grants
+  private def refuseOrphans(doomed: Seq[Subject]): DBIO[Unit] = grants
     .ownedSolelyBy(doomed)
     .map(_.filterNot(_.kind == Resource.groupKind))
     .flatMap(orphaned =>
@@ -127,7 +126,7 @@ final class AccountStore
   private def forget(user: Long, doomed: Seq[Long]): DBIO[Unit] =
     for
       _ <- groups.forget(user, doomed)
-      _ <- grants.revokeHeldBy(Seq(Principal.Person(user)))
+      _ <- grants.revokeHeldBy(Seq(Subject.User(user)))
       _ <- grants.revokeOver(Resource.user(user))
       _ <- users.delete(user)
     yield ()

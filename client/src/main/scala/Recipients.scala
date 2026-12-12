@@ -1,7 +1,7 @@
 package com.alecdorrington.hecate
 package client
 
-import com.alecdorrington.hecate.model.{Access, ManagedGroup, Principal, User}
+import com.alecdorrington.hecate.model.{Access, ManagedGroup, Subject, User}
 import com.raquo.laminar.api.L.*
 
 /**
@@ -41,11 +41,11 @@ final class Recipients(auth: AuthState, managed: GroupsState):
   /** Whether the user may address the system, acting for it. */
   val system: Signal[Boolean] = managed.system
 
-  /** Everyone the user may address, as principals. */
-  val principals: Signal[Set[Principal]] = groups
+  /** Everyone the user may address, as subjects. */
+  val subjects: Signal[Set[Subject]] = groups
     .combineWith(people, system)
     .mapN((groups, people, system) =>
-      groups.map((view, _) => Principal.Group(view.group.id)).toSet ++
-        people.map(user => Principal.Person(user.id)) ++
-        Option.when(system)(Principal.System),
+      groups.map((view, _) => Subject.Group(view.group.id)).toSet ++
+        people.map(user => Subject.User(user.id)) ++
+        Option.when(system)(Subject.System),
     )

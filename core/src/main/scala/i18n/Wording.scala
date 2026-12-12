@@ -165,7 +165,7 @@ trait Wording:
     * The refusal of a user or group that does not exist or cannot be addressed.
     * A `def`, so that a host may word it with phrases of its own.
     */
-  def principalMissing: String
+  def subjectMissing: String
 
   /** The refusal of an email address that is not valid. */
   val emailInvalid: String
@@ -429,7 +429,7 @@ trait Wording:
     case AuthRefusal.NotOwner(kind)                   => notOwner(kind)
     case AuthRefusal.LastOwner(kind)                  => lastOwner(kind)
     case AuthRefusal.OwnershipByLink                  => ownershipByLink
-    case AuthRefusal.PrincipalMissing                 => principalMissing
+    case AuthRefusal.SubjectMissing                   => subjectMissing
     case AuthRefusal.EmailInvalid                     => emailInvalid
     case AuthRefusal.EmailLinkMissing                 => emailLinkMissing
     case AuthRefusal.NoEmail                          => noEmail
@@ -519,7 +519,7 @@ object Wording:
     override val ownershipByLink: String =
       "An invite link can't make anyone an owner."
 
-    override def principalMissing: String = "No such person or group."
+    override def subjectMissing: String = "No such person or group."
 
     override val emailInvalid: String = "That isn't a valid email address."
 
