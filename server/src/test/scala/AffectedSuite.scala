@@ -5,7 +5,7 @@ import Fixtures.{cheap, enrol}
 import cats.effect.{IO, Ref}
 import com.alecdorrington.hecate.model.{
   Access, GroupDetails, GroupRename, Invitee, InviteStatus, LinkTarget,
-  PasswordChange, Resource, User,
+  PasswordChange, Resource, Subject, User,
 }
 import munit.CatsEffectSuite
 import slick.dbio.DBIO
@@ -29,8 +29,14 @@ class AffectedSuite extends CatsEffectSuite:
         code     <- world.groups.link(owner.id, other.id)
         _        <- world.linking.follow(outsider, code)
         _        <- world.reported
-        _        <- world.service.leave(leaver, team.id)
-        told     <- world.reported
+        _        <- world
+          .service
+          .remove(
+            leaver,
+            team.id,
+            Subject.User(leaver.id),
+          )
+        told <- world.reported
       yield assertEquals(
         told,
         List(Affected.Groups(
@@ -46,8 +52,14 @@ class AffectedSuite extends CatsEffectSuite:
         other   <- world.signUp("other")
         joiner  <- world.signUp("joiner")
         company <- world.groups.create(owner.id, GroupDetails("Company"))
-        _       <- world.groups.invite(owner.id, company.id, other.username)
-        team    <- world
+        _       <- world
+          .groups
+          .invite(
+            owner.id,
+            company.id,
+            Invitee.User(other.username),
+          )
+        team <- world
           .groups
           .create(
             owner.id,
@@ -118,7 +130,12 @@ class AffectedSuite extends CatsEffectSuite:
         assert(told.headOption.exists(_.isInstanceOf[Affected.Groups]))
         assertEquals(
           invitations(told),
-          List(Affected.Invited(sent.head.id, team.id, invitee.id)),
+          List(Affected.Invited(
+            sent.head.id,
+            team.id,
+            Subject.User(invitee.id),
+            Set(invitee.id),
+          )),
         )
         assertEquals(invitations(again), List.empty)
 
@@ -136,8 +153,14 @@ class AffectedSuite extends CatsEffectSuite:
             owner.id,
             GroupDetails("Team", List(company.id)),
           )
-        _    <- world.join(owner, company.id, member)
-        _    <- world.groups.invite(owner.id, team.id, invitee.username)
+        _ <- world.join(owner, company.id, member)
+        _ <- world
+          .groups
+          .invite(
+            owner.id,
+            team.id,
+            Invitee.User(invitee.username),
+          )
         _    <- world.reported
         _    <- world.service.rename(owner, team.id, GroupRename("Squad"))
         told <- world.reported
@@ -233,7 +256,7 @@ class AffectedSuite extends CatsEffectSuite:
             Invitee.Group(crew.id),
           )
         told <- world.reported
-        sent <- world.groups.groupInvitations(captain.id)
+        sent <- world.groups.invitations(captain.id)
         self <- world.service.invite(lead, research.id, Invitee.User("lead"))
       yield
         assertEquals(
@@ -245,11 +268,11 @@ class AffectedSuite extends CatsEffectSuite:
           Right(Some("Crew")),
         )
         assertEquals(
-          told.collect { case invited: Affected.GroupInvited => invited },
-          List(Affected.GroupInvited(
+          invitations(told),
+          List(Affected.Invited(
             sent.head.id,
             research.id,
-            crew.id,
+            Subject.Group(crew.id),
             Set(captain.id),
           )),
         )

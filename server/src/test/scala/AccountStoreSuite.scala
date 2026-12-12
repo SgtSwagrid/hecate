@@ -5,7 +5,9 @@ import Fixtures.{enrol, grant, register}
 import TestDb.tables.profile.api.*
 import cats.effect.IO
 import cats.syntax.all.*
-import com.alecdorrington.hecate.model.{Access, GroupDetails, Resource, Subject}
+import com.alecdorrington.hecate.model.{
+  Access, GroupDetails, Invitee, Resource, Subject,
+}
 import munit.CatsEffectSuite
 
 class AccountStoreSuite extends CatsEffectSuite:
@@ -26,7 +28,7 @@ class AccountStoreSuite extends CatsEffectSuite:
         hers  <- groups.create(alice.id, GroupDetails("Alice's team"))
         his   <- groups.create(bob.id, GroupDetails("Bob's team"))
         _     <- enrol(groups, bob, his.id, alice)
-        _     <- groups.invite(alice.id, hers.id, "bob")
+        _     <- groups.invite(alice.id, hers.id, Invitee.User("bob"))
         // A co-owner may delete their account, as the other owner remains.
         _ <- grant(grants, db)(
           document,

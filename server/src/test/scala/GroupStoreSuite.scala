@@ -1,14 +1,14 @@
 package com.alecdorrington.hecate
 package server
 
-import Fixtures.{enrol, grant, invitationTo, refusal, register}
+import Fixtures.{enrol, grant, invitationTo, named, refusal, register}
 // The tables' own profile: a concrete profile's `api` would bring a second,
 // clashing set of extension methods into scope.
 import TestDb.tables.profile.api.*
 import cats.effect.IO
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
-  Access, GroupDetails, NamedSubject, Resource, Subject,
+  Access, Gated, GroupDetails, Invitee, NamedSubject, Resource, Subject,
 }
 import munit.CatsEffectSuite
 
@@ -47,14 +47,13 @@ class GroupStoreSuite extends CatsEffectSuite:
           ),
         )
         assertEquals(
-          all.map(_.memberGroups.map(_.name)),
+          all.map(_.members.flatMap(_.name)),
           List(
             List("Retail"),
             List("Front desk"),
             List.empty,
           ),
         )
-        assertEquals(all.flatMap(_.members), List.empty)
         assertEquals(all.flatMap(_.invitees), List.empty)
 
   test("renaming changes a name alone, and a group joins its owner's at once"):
@@ -66,10 +65,22 @@ class GroupStoreSuite extends CatsEffectSuite:
         team     <- groups.create(owner.id, GroupDetails("Retail"))
         _        <- groups.rename(owner.id, team.id, "Outlets")
         refused  <- refusal(groups.rename(stranger.id, team.id, "Mine"))
-        _        <- groups.inviteGroup(owner.id, dept.id, team.id)
-        all      <- groups.managed(owner.id)
-        onto     <- refusal(groups.inviteGroup(owner.id, team.id, dept.id))
-        ontoSelf <- refusal(groups.inviteGroup(owner.id, dept.id, dept.id))
+        _        <- groups.invite(
+          owner.id,
+          dept.id,
+          Invitee.Group(team.id),
+        )
+        all  <- groups.managed(owner.id)
+        onto <- refusal(groups.invite(
+          owner.id,
+          team.id,
+          Invitee.Group(dept.id),
+        ))
+        ontoSelf <- refusal(groups.invite(
+          owner.id,
+          dept.id,
+          Invitee.Group(dept.id),
+        ))
       yield
         assertEquals(
           refused,
@@ -130,8 +141,12 @@ class GroupStoreSuite extends CatsEffectSuite:
           keep <- groups.create(owner.id, GroupDetails("Chess club"))
           _    <- enrol(groups, owner, team.id, employee)
           _    <- enrol(groups, owner, dept.id, clerk)
-          _    <- groups.invite(owner.id, dept.id, "invited")
-          _    <- grant(grants, db)(
+          _    <- groups.invite(
+            owner.id,
+            dept.id,
+            Invitee.User("invited"),
+          )
+          _ <- grant(grants, db)(
             document,
             Subject.Group(dept.id),
             Access.View,
@@ -183,19 +198,34 @@ class GroupStoreSuite extends CatsEffectSuite:
         owner    <- register(users, "manager")
         employee <- register(users, "employee")
         team     <- groups.create(owner.id, GroupDetails("Retail"))
-        _        <- groups.invite(owner.id, team.id, "Employee")
+        _        <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User("Employee"),
+        )
         // Inviting the same user twice makes one invitation.
-        _       <- groups.invite(owner.id, team.id, "employee")
-        unknown <- refusal(groups.invite(owner.id, team.id, "nobody"))
+        _ <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User("employee"),
+        )
+        unknown <- refusal(groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User("nobody"),
+        ))
         view    <- groups.managed(owner.id).map(_.head)
         sent    <- groups.invitations(employee.id)
         reached <- groups.enclosing(employee.id)
         joined  <- groups.memberships(employee.id)
       yield
         assertEquals(view.members, List.empty)
-        assertEquals(view.invitees, List(employee))
+        assertEquals(view.invitees, List(named(employee)))
         assertEquals(sent.map(_.group.id), List(team.id))
-        assertEquals(sent.map(_.inviter), List(Some(owner)))
+        assertEquals(
+          sent.map(_.inviter),
+          List(Gated.Shown(owner)),
+        )
         assertEquals(reached, List.empty)
         assertEquals(joined, List.empty)
         assertEquals(
@@ -213,13 +243,17 @@ class GroupStoreSuite extends CatsEffectSuite:
           owner.id,
           GroupDetails("Retail", List(dept.id)),
         )
-        _    <- enrol(groups, owner, team.id, employee)
-        _    <- groups.invite(owner.id, team.id, "employee")
+        _ <- enrol(groups, owner, team.id, employee)
+        _ <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User("employee"),
+        )
         view <- groups.managed(owner.id).map(_.find(_.group.id == team.id).get)
         sent <- groups.invitations(employee.id)
         reached <- groups.enclosing(employee.id)
       yield
-        assertEquals(view.members, List(employee))
+        assertEquals(view.members, List(named(employee)))
         assertEquals(view.invitees, List.empty)
         assertEquals(sent, List.empty)
         assertEquals(reached, List(dept.id, team.id).sorted)
@@ -231,12 +265,16 @@ class GroupStoreSuite extends CatsEffectSuite:
         employee <- register(users, "employee")
         stranger <- register(users, "stranger")
         team     <- groups.create(owner.id, GroupDetails("Retail"))
-        _        <- groups.invite(owner.id, team.id, "employee")
-        sent     <- invitationTo(groups, employee, team.id)
-        stolen   <- refusal(groups.accept(stranger.id, sent.id))
-        _        <- groups.accept(employee.id, sent.id)
-        again    <- refusal(groups.accept(employee.id, sent.id))
-        members  <- groups.managed(owner.id).map(_.flatMap(_.members))
+        _        <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User("employee"),
+        )
+        sent    <- invitationTo(groups, employee, team.id)
+        stolen  <- refusal(groups.accept(stranger.id, sent.id))
+        _       <- groups.accept(employee.id, sent.id)
+        again   <- refusal(groups.accept(employee.id, sent.id))
+        members <- groups.managed(owner.id).map(_.flatMap(_.members))
       yield
         assertEquals(
           stolen,
@@ -246,7 +284,7 @@ class GroupStoreSuite extends CatsEffectSuite:
           again,
           Some("That invitation doesn't exist."),
         )
-        assertEquals(members, List(employee))
+        assertEquals(members, List(named(employee)))
 
   test("a declined invitation is gone, never accepted, and may be sent again"):
     withStores("decline"): (groups, users) =>
@@ -254,14 +292,22 @@ class GroupStoreSuite extends CatsEffectSuite:
         owner    <- register(users, "manager")
         employee <- register(users, "employee")
         team     <- groups.create(owner.id, GroupDetails("Retail"))
-        _        <- groups.invite(owner.id, team.id, "employee")
+        _        <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User("employee"),
+        )
         sent     <- invitationTo(groups, employee, team.id)
         _        <- groups.decline(employee.id, sent.id)
         declined <- groups.managed(owner.id).map(_.head.invitees)
         held     <- groups.invitations(employee.id)
         late     <- refusal(groups.accept(employee.id, sent.id))
-        _        <- groups.invite(owner.id, team.id, "employee")
-        again    <- groups.managed(owner.id).map(_.head)
+        _        <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User("employee"),
+        )
+        again <- groups.managed(owner.id).map(_.head)
       yield
         assertEquals(declined, List.empty)
         assertEquals(held, List.empty)
@@ -270,7 +316,7 @@ class GroupStoreSuite extends CatsEffectSuite:
           Some("That invitation doesn't exist."),
         )
         assertEquals(again.members, List.empty)
-        assertEquals(again.invitees, List(employee))
+        assertEquals(again.invitees, List(named(employee)))
 
   test("leaving ends a membership, seen or addressed no more, until invited"):
     withStores("leave"): (groups, users) =>
@@ -283,22 +329,29 @@ class GroupStoreSuite extends CatsEffectSuite:
         _      <- enrol(groups, owner, team.id, alice)
         _      <- enrol(groups, owner, team.id, bob)
         before <- groups.mayAddress(owner.id, Subject.User(bob.id))
-        _      <- groups.leave(bob.id, team.id)
+        _      <- groups.remove(bob.id, team.id, Subject.User(bob.id))
         // Leaving a group one is not in changes nothing.
-        _       <- groups.leave(other.id, team.id)
+        _ <- groups.remove(
+          other.id,
+          team.id,
+          Subject.User(other.id),
+        )
         joined  <- groups.memberships(bob.id)
         reached <- groups.enclosing(bob.id)
         seen    <- groups.memberships(alice.id)
         after   <- groups.mayAddress(owner.id, Subject.User(bob.id))
-        _       <- groups.invite(owner.id, team.id, "bob")
+        _       <- groups.invite(owner.id, team.id, Invitee.User("bob"))
         view    <- groups.managed(owner.id).map(_.head)
       yield
         assertEquals((before, after), (true, false))
         assertEquals(joined, List.empty)
         assertEquals(reached, List.empty)
-        assertEquals(seen.flatMap(_.members), List(alice))
-        assertEquals(view.members, List(alice))
-        assertEquals(view.invitees, List(bob))
+        assertEquals(
+          seen.flatMap(_.members),
+          List(named(alice)),
+        )
+        assertEquals(view.members, List(named(alice)))
+        assertEquals(view.invitees, List(named(bob)))
 
   test("an owner removes a member or an invitee, who may be invited again"):
     withStores("remove"): (groups, users) =>
@@ -308,18 +361,34 @@ class GroupStoreSuite extends CatsEffectSuite:
         invited  <- register(users, "invited")
         team     <- groups.create(owner.id, GroupDetails("Retail"))
         _        <- enrol(groups, owner, team.id, employee)
-        _        <- groups.invite(owner.id, team.id, "invited")
-        _        <- groups.remove(owner.id, team.id, employee.id)
-        _        <- groups.remove(owner.id, team.id, invited.id)
-        removed  <- groups.managed(owner.id).map(_.head)
-        sent     <- groups.invitations(invited.id)
-        _        <- groups.invite(owner.id, team.id, "employee")
-        again    <- groups.managed(owner.id).map(_.head.invitees)
+        _        <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User("invited"),
+        )
+        _ <- groups.remove(
+          owner.id,
+          team.id,
+          Subject.User(employee.id),
+        )
+        _ <- groups.remove(
+          owner.id,
+          team.id,
+          Subject.User(invited.id),
+        )
+        removed <- groups.managed(owner.id).map(_.head)
+        sent    <- groups.invitations(invited.id)
+        _       <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User("employee"),
+        )
+        again <- groups.managed(owner.id).map(_.head.invitees)
       yield
         assertEquals(removed.members, List.empty)
         assertEquals(removed.invitees, List.empty)
         assertEquals(sent, List.empty)
-        assertEquals(again, List(employee))
+        assertEquals(again, List(named(employee)))
 
   test("a member's effective groups are all enclosing their own, and no other"):
     withStores("enclosing"): (groups, users) =>
@@ -406,12 +475,19 @@ class GroupStoreSuite extends CatsEffectSuite:
           mine.map(_.enclosing.map(_.name)),
           List(List("Company", "Sales")),
         )
-        // Neither a subgroup's members nor an enclosing group's.
+        // Neither a member group's members nor an enclosing group's, though
+        // a member group itself is a member.
         assertEquals(
-          mine.flatMap(_.members.map(_.id)),
-          List(employee.id),
+          mine.flatMap(_.members.map(_.subject)),
+          List(Subject.User(employee.id)),
         )
-        assertEquals(above.flatMap(_.members), List(upper))
+        assertEquals(
+          above.flatMap(_.members),
+          List(
+            named(upper),
+            NamedSubject(Subject.Group(team.id), Some("Retail")),
+          ),
+        )
 
   test("the members of a group see its owner and one another"):
     withStores("fellows"): (groups, users) =>
@@ -428,7 +504,11 @@ class GroupStoreSuite extends CatsEffectSuite:
         _       <- enrol(groups, owner, team.id, alice)
         _       <- enrol(groups, owner, team.id, bob)
         _       <- enrol(groups, owner, other.id, outside)
-        _       <- groups.invite(owner.id, team.id, invitee.username)
+        _       <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User(invitee.username),
+        )
         _       <- groups.request(asker.id, team.id)
         seen    <- groups.memberships(alice.id)
         mirror  <- groups.memberships(bob.id)
@@ -446,7 +526,7 @@ class GroupStoreSuite extends CatsEffectSuite:
         // the member of another group is none of theirs.
         assertEquals(
           seen.flatMap(_.members),
-          List(alice, bob),
+          List(named(alice), named(bob)),
         )
         assertEquals(mirror, seen)
         assertEquals(pending, List.empty)
@@ -466,8 +546,12 @@ class GroupStoreSuite extends CatsEffectSuite:
         )
         theirs <- groups.create(other.id, GroupDetails("Chess club"))
         _      <- enrol(groups, owner, team.id, member)
-        _      <- groups.invite(owner.id, team.id, "invited")
-        _      <- enrol(groups, other, theirs.id, stranger)
+        _      <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User("invited"),
+        )
+        _ <- enrol(groups, other, theirs.id, stranger)
         // An owner in their own group is listed once.
         _      <- groups.join(owner.id, team.id)
         listed <- groups.addressable(owner.id)

@@ -1,12 +1,13 @@
 package com.alecdorrington.hecate
 package server
 
-import Fixtures.{enrol, grant, invitationTo, refusal, register}
+import Fixtures.{enrol, grant, invitationTo, named, refusal, register}
 import TestDb.tables.profile.api.*
 import cats.effect.IO
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  Access, AuthRefusal, GroupDetails, NamedSubject, Resource, Subject, User,
+  Access, AuthRefusal, Gated, GroupDetails, Invitee, NamedSubject, Resource,
+  Subject, User,
 }
 import munit.CatsEffectSuite
 
@@ -24,10 +25,18 @@ class OwnershipSuite extends CatsEffectSuite:
         team     <- groups.create(owner.id, GroupDetails("Team"))
         mine     <- groups.managed(owner.id)
         theirs   <- groups.managed(stranger.id)
-        refused  <- refusal(groups.invite(stranger.id, team.id, "owner"))
-        absent   <- refusal(groups.invite(stranger.id, 9999L, "owner"))
-        deleted  <- refusal(groups.delete(stranger.id, team.id))
-        nested   <- refusal(groups.create(
+        refused  <- refusal(groups.invite(
+          stranger.id,
+          team.id,
+          Invitee.User("owner"),
+        ))
+        absent <- refusal(groups.invite(
+          stranger.id,
+          9999L,
+          Invitee.User("owner"),
+        ))
+        deleted <- refusal(groups.delete(stranger.id, team.id))
+        nested  <- refusal(groups.create(
           stranger.id,
           GroupDetails("Inside", List(team.id)),
         ))
@@ -71,12 +80,19 @@ class OwnershipSuite extends CatsEffectSuite:
           Access.View,
         )
         seen    <- groups.managed(viewer.id)
-        invited <- refusal(groups.invite(viewer.id, team.id, "owner"))
+        invited <- refusal(groups.invite(
+          viewer.id,
+          team.id,
+          Invitee.User("owner"),
+        ))
         renamed <- refusal(groups.rename(viewer.id, team.id, "Mine now"))
         deleted <- refusal(groups.delete(viewer.id, team.id))
       yield
         assertEquals(seen.map(_.access), List(Access.View))
-        assertEquals(seen.flatMap(_.members), List(member))
+        assertEquals(
+          seen.flatMap(_.members),
+          List(named(member)),
+        )
         // A viewer may not hand out the link, which would let people in.
         assertEquals(seen.map(_.inviteCode), List(None))
         assertEquals(
@@ -105,7 +121,11 @@ class OwnershipSuite extends CatsEffectSuite:
           Subject.User(editor.id),
           Access.Edit,
         )
-        _       <- groups.invite(editor.id, team.id, member.username)
+        _ <- groups.invite(
+          editor.id,
+          team.id,
+          Invitee.User(member.username),
+        )
         invited <- invitationTo(groups, member, team.id)
         _       <- groups.accept(member.id, invited.id)
         _       <- groups.rename(editor.id, team.id, "Renamed")
@@ -116,13 +136,13 @@ class OwnershipSuite extends CatsEffectSuite:
         mayAsk  <- groups.mayAddress(editor.id, Subject.User(member.id))
       yield
         // An invitation says who sent it.
-        assertEquals(invited.inviter, Some(editor))
+        assertEquals(invited.inviter, Gated.Shown(editor))
         assertEquals(
           seen.map(_.group.name),
           List("Renamed"),
         )
         assertEquals(
-          seen.flatMap(_.members).map(_.id).sorted,
+          seen.flatMap(_.members).map(_.subject.id).sorted,
           List(editor.id, member.id).sorted,
         )
         assertEquals(sent, List.empty)
@@ -272,7 +292,7 @@ class OwnershipSuite extends CatsEffectSuite:
           List(theirs.id -> List(top.id)),
         )
         assertEquals(
-          kept.find(_.group.id == top.id).map(_.memberGroups.map(_.name)),
+          kept.find(_.group.id == top.id).map(_.members.flatMap(_.name)),
           Some(List("Ours", "Theirs")),
         )
 

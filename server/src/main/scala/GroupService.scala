@@ -5,8 +5,8 @@ import cats.effect.IO
 import cats.effect.std.Console
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
-  Group, GroupDetails, GroupInvitation, GroupRename, Invitation, Invitee,
-  InviteResult, JoinableGroup, ManagedGroup, Membership, Subject, User,
+  Group, GroupDetails, GroupRename, Invitation, Invitee, InviteResult,
+  JoinableGroup, ManagedGroup, Membership, Subject, User,
 }
 
 /**
@@ -82,18 +82,6 @@ final class GroupService
     */
   def joinable(user: User): Answer[List[JoinableGroup]] =
     failures.attempt(groups.joinable(user.id))
-
-  /**
-    * Takes a user out of a group.
-    *
-    * @param user
-    *   The signed-in user.
-    *
-    * @param group
-    *   The identifier of the group.
-    */
-  def leave(user: User, group: Long): Answer[Unit] =
-    ownBehalf(user, group)(groups.leave)
 
   /**
     * Makes a user a member of a group they may change.
@@ -256,9 +244,8 @@ final class GroupService
     )
 
   /**
-    * Invites a person, named by username, or a group to a group, reporting the
-    * invitation sent as [[Affected.Invited]] or [[Affected.GroupInvited]]
-    * beside the change to the groups.
+    * Invites a user, named by username, or a group to a group, reporting the
+    * invitation sent as [[Affected.Invited]] beside the change to the groups.
     *
     * @param user
     *   The signed-in user, who must be able to change the group.
@@ -267,102 +254,31 @@ final class GroupService
     *   The identifier of the group.
     *
     * @param invitee
-    *   The person or group to invite.
+    *   The user or group to invite.
     *
     * @return
     *   An answer with whom was invited and what came of it, or a refusal.
     */
   def invite(user: User, group: Long, invitee: Invitee): Answer[InviteResult] =
+    val change = groups
+      .invite(user.id, group, invitee)
+      .flatTap(offer =>
+        val member = offer.result.invitee.subject
+        tell(memberChanged(group, member)) *>
+          offer
+            .invitation
+            .traverse_(sent =>
+              tell(
+                groups
+                  .answerersFor(member)
+                  .map(Affected.Invited(sent, group, member, _)),
+              ),
+            ),
+      )
+      .map(_.result)
     invitee match
-      case Invitee.User(username) => named(username)(
-          groups
-            .invite(user.id, group, username.trim)
-            .flatTap(offer =>
-              val person = offer.invitee.subject.id
-              tell(membersChanged(Seq(group), person)) *>
-                offer
-                  .invitation
-                  .traverse_(sent =>
-                    tell(IO.pure(Affected.Invited(sent, group, person))),
-                  ),
-            )
-            .map(_.result),
-        )
-      case Invitee.Group(id) => failures.attempt(
-          groups
-            .inviteGroup(user.id, group, id)
-            .flatTap(offer =>
-              tell(groups.memberGroupsChanged(group, id)) *>
-                offer
-                  .invitation
-                  .traverse_(sent =>
-                    tell(
-                      groups
-                        .answerersFor(id)
-                        .map(Affected.GroupInvited(sent, group, id, _)),
-                    ),
-                  ),
-            )
-            .map(_.result),
-        )
-
-  /**
-    * Lists the unanswered invitations for groups a user may change to become
-    * members of others.
-    *
-    * @param user
-    *   The signed-in user.
-    *
-    * @return
-    *   An answer with the invitations, or a refusal.
-    */
-  def groupInvitations(user: User): Answer[List[GroupInvitation]] = failures
-    .attempt(groups.groupInvitations(user.id))
-
-  /**
-    * Accepts an invitation for a group the user may change to become a member
-    * of another.
-    *
-    * @param user
-    *   The signed-in user.
-    *
-    * @param invitation
-    *   The identifier of the invitation.
-    */
-  def acceptGroup(user: User, invitation: Long): Answer[Unit] =
-    answeringGroup(user, invitation)(groups.acceptGroup)
-
-  /**
-    * Declines an invitation for a group the user may change to become a member
-    * of another, deleting it.
-    *
-    * @param user
-    *   The signed-in user.
-    *
-    * @param invitation
-    *   The identifier of the invitation.
-    */
-  def declineGroup(user: User, invitation: Long): Answer[Unit] =
-    answeringGroup(user, invitation)(groups.declineGroup)
-
-  /**
-    * Takes a group out of another, or withdraws its invitation to it.
-    *
-    * @param user
-    *   The signed-in user, who must be able to change either group.
-    *
-    * @param group
-    *   The identifier of the group it is a member of or invited to.
-    *
-    * @param member
-    *   The identifier of the member group.
-    */
-  def removeGroup(user: User, group: Long, member: Long): Answer[Unit] =
-    failures.attempt(
-      groups
-        .removeGroup(user.id, group, member)
-        .flatTap(_ => tell(groups.memberGroupsChanged(group, member))),
-    )
+      case Invitee.User(username) => named(username)(change)
+      case Invitee.Group(_)       => failures.attempt(change)
 
   /**
     * Admits someone who asked to join a group.
@@ -382,24 +298,29 @@ final class GroupService
     )
 
   /**
-    * Removes a member, invitee or applicant from a group.
+    * Takes a user or group out of a group, or withdraws its invitation or
+    * request: for whoever may change the group, a user leaving, or whoever may
+    * change the account or group removed.
     *
     * @param user
-    *   The signed-in user, who must be able to change the group.
+    *   The signed-in user.
     *
     * @param group
     *   The identifier of the group.
     *
-    * @param person
-    *   The identifier of the person to remove.
+    * @param member
+    *   The user or group to remove.
     */
-  def remove(user: User, group: Long, person: Long): Answer[Unit] = failures
+  def remove(user: User, group: Long, member: Subject): Answer[Unit] = failures
     .attempt(
-      changingMembers(Seq(group), person)(groups.remove(user.id, group, person)),
+      groups
+        .remove(user.id, group, member)
+        .flatTap(_ => tell(memberChanged(group, member))),
     )
 
   /**
-    * Lists a user's unanswered invitations.
+    * Lists the unanswered invitations a user may answer: their own, and those
+    * sent to the groups they may change.
     *
     * @param user
     *   The signed-in user.
@@ -411,8 +332,8 @@ final class GroupService
     failures.attempt(groups.invitations(user.id))
 
   /**
-    * Accepts one of a user's invitations, joining its group, or one sent to
-    * someone whose account they may change, for them.
+    * Accepts an invitation the user may answer, joining its group: their own,
+    * or one sent to an account or group they may change, for it.
     *
     * @param user
     *   The signed-in user.
@@ -424,8 +345,7 @@ final class GroupService
     answering(user, invitation)(groups.accept)
 
   /**
-    * Declines one of a user's invitations, deleting it, or one sent to someone
-    * whose account they may change, for them.
+    * Declines an invitation the user may answer, deleting it.
     *
     * @param user
     *   The signed-in user.
@@ -489,8 +409,8 @@ final class GroupService
   )
 
   /**
-    * Answers an invitation the user may answer, for themselves or for someone
-    * whose account they may change, then tells whom it concerns.
+    * Answers an invitation, then tells whom the change to its group concerns,
+    * if the user may answer it.
     */
   private def answering
     (user: User, invitation: Long)
@@ -499,27 +419,25 @@ final class GroupService
     groups
       .answerable(user.id, invitation)
       .flatMap:
-        case Some((group, invitee)) =>
-          changingMembers(Seq(group), invitee)(answer(user.id, invitation))
-        case None => answer(user.id, invitation),
-  )
-
-  /**
-    * Answers an invitation for a group the user may change, then tells whom it
-    * concerns.
-    */
-  private def answeringGroup
-    (user: User, invitation: Long)
-    (answer: (Long, Long) => IO[Unit])
-    : Answer[Unit] = failures.attempt(
-    groups
-      .groupAnswerable(user.id, invitation)
-      .flatMap:
         case Some((group, invitee)) => answer(user.id, invitation).flatTap(_ =>
-            tell(groups.memberGroupsChanged(group, invitee)),
+            tell(memberChanged(group, invitee)),
           )
         case None => answer(user.id, invitation),
   )
+
+  /** Whom a change to whether a user or group is in a group concerns. */
+  private def memberChanged(group: Long, member: Subject): IO[Affected] =
+    member match
+      case Subject.User(id)  => membersChanged(Seq(group), id)
+      case Subject.Group(id) => groups.memberGroupsChanged(group, id)
+      case Subject.System    => groups
+          .surroundings(Seq(group))
+          .map(around =>
+            Affected.Groups(
+              Audience.People(around.people),
+              around.enclosing,
+            ),
+          )
 
   private def named[X](name: String)(change: => IO[X]): Answer[X] = failures
     .attemptRefusable(checked(Bounds.name(name))(change.map(Right(_))))

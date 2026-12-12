@@ -1,11 +1,11 @@
 package com.alecdorrington.hecate
 package server
 
-import Fixtures.{enrol, refusal, register}
+import Fixtures.{enrol, named, refusal, register}
 import cats.effect.IO
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  GroupDetails, Invitation, InviteCode, LinkTarget, Subject, User,
+  GroupDetails, Invitation, InviteCode, Invitee, LinkTarget, Subject, User,
 }
 import munit.CatsEffectSuite
 
@@ -32,7 +32,9 @@ class JoiningSuite extends CatsEffectSuite:
     )
     : IO[List[Long]] = groups
     .managed(owner.id)
-    .map(_.find(_.group.id == group).toList.flatMap(_.members.map(_.id)))
+    .map(
+      _.find(_.group.id == group).toList.flatMap(_.members.map(_.subject.id)),
+    )
 
   private val english = Wording.english
 
@@ -45,11 +47,15 @@ class JoiningSuite extends CatsEffectSuite:
         mine     <- groups.create(owner.id, GroupDetails("Mine"))
         _        <- groups.join(owner.id, team.id)
         _        <- groups.join(owner.id, team.id)
-        _        <- groups.invite(owner.id, mine.id, owner.username)
-        refused  <- refusal(groups.join(stranger.id, team.id))
-        members  <- membersOf(groups, owner, team.id)
-        joined   <- membersOf(groups, owner, mine.id)
-        pending  <- groups.invitations(owner.id)
+        _        <- groups.invite(
+          owner.id,
+          mine.id,
+          Invitee.User(owner.username),
+        )
+        refused <- refusal(groups.join(stranger.id, team.id))
+        members <- membersOf(groups, owner, team.id)
+        joined  <- membersOf(groups, owner, mine.id)
+        pending <- groups.invitations(owner.id)
       yield
         assertEquals(members, List(owner.id))
         assertEquals(joined, List(owner.id))
@@ -107,7 +113,7 @@ class JoiningSuite extends CatsEffectSuite:
         val view = views.find(_.group.id == team.id).get
         assertEquals(refused, Some(english.requestMissing))
         assertEquals(
-          view.members.map(_.id),
+          view.members.map(_.subject.id),
           List(member.id),
         )
         assertEquals(view.applicants, List.empty[User])
@@ -161,8 +167,12 @@ class JoiningSuite extends CatsEffectSuite:
         _      <- groups.setPublic(owner.id, joined.id, true)
         _      <- groups.setPublic(owner.id, asked.id, true)
         _      <- enrol(groups, owner, joined.id, member)
-        _      <- groups.invite(owner.id, asked.id, member.username)
-        found  <- groups.joinable(member.id)
+        _      <- groups.invite(
+          owner.id,
+          asked.id,
+          Invitee.User(member.username),
+        )
+        found <- groups.joinable(member.id)
       yield assertEquals(found, List.empty)
 
   test("an invitation and a request to join make a member, whichever is first"):
@@ -173,10 +183,18 @@ class JoiningSuite extends CatsEffectSuite:
         asker   <- register(users, "asker")
         team    <- groups.create(owner.id, GroupDetails("Team"))
         _       <- groups.setPublic(owner.id, team.id, true)
-        _       <- groups.invite(owner.id, team.id, invited.username)
-        _       <- groups.request(invited.id, team.id)
-        _       <- groups.request(asker.id, team.id)
-        _       <- groups.invite(owner.id, team.id, asker.username)
+        _       <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User(invited.username),
+        )
+        _ <- groups.request(invited.id, team.id)
+        _ <- groups.request(asker.id, team.id)
+        _ <- groups.invite(
+          owner.id,
+          team.id,
+          Invitee.User(asker.username),
+        )
         theirs  <- groups.invitations(invited.id)
         asked   <- groups.invitations(asker.id)
         members <- membersOf(groups, owner, team.id)
@@ -198,7 +216,11 @@ class JoiningSuite extends CatsEffectSuite:
         _        <- groups.withdraw(member.id, team.id)
         withdrew <- groups.managed(owner.id)
         _        <- groups.request(member.id, team.id)
-        _        <- groups.remove(owner.id, team.id, member.id)
+        _        <- groups.remove(
+          owner.id,
+          team.id,
+          Subject.User(member.id),
+        )
         declined <- groups.managed(owner.id)
         again    <- groups.joinable(member.id)
       yield

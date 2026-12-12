@@ -5,8 +5,8 @@ import Fixtures.{cheap, grant}
 import TestDb.tables.profile.api.*
 import cats.effect.IO
 import com.alecdorrington.hecate.model.{
-  Access, AuthRefusal, GroupDetails, InviteCode, LinkTarget, Resource, Subject,
-  User,
+  Access, AuthRefusal, GroupDetails, InviteCode, LinkTarget, NamedSubject,
+  Resource, Subject, User,
 }
 import java.util.Locale
 import munit.CatsEffectSuite
@@ -39,7 +39,7 @@ class LinkServiceSuite extends CatsEffectSuite:
         )
         assertEquals(after.map(_.already), Right(true))
         assertEquals(
-          members.flatMap(_.members.map(_.id)),
+          members.flatMap(_.members.map(_.subject.id)),
           List(reader.id),
         )
 
@@ -63,7 +63,7 @@ class LinkServiceSuite extends CatsEffectSuite:
         assertEquals(off, Left(AuthRefusal.LinkMissing))
         assertEquals(
           members.flatMap(_.members),
-          List.empty[User],
+          List.empty[NamedSubject],
         )
         List(
           "malformed" -> wrong,
@@ -227,7 +227,7 @@ class LinkServiceSuite extends CatsEffectSuite:
         )
         assertEquals(found, Right(Some(guest)))
         assertEquals(
-          members.flatMap(_.members.map(_.id)),
+          members.flatMap(_.members.map(_.subject.id)),
           List(guest.id),
         )
         assertEquals(

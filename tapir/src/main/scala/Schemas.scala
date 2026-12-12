@@ -7,12 +7,12 @@ import com.alecdorrington.hecate.api.Protocol.{
 import com.alecdorrington.hecate.model.{
   Access, AccountCreation, AuthRules, CreatedAccount, Credentials, EmailChange,
   EmailConfirmation, EmailStatus, Gated, Grant, Group, GroupDetails,
-  GroupInvitation, GroupRename, Guest, Invitation, Invitee, InviteLink,
-  InviteResult, InviteStatus, JoinableGroup, LinkPreview, LinkTarget,
-  ManagedAccount, ManagedGroup, Manager, Membership, NamedSubject, NewAccount,
-  PasswordChange, PasswordCheck, PasswordReplacement, PasswordReset,
-  PasswordResetRequest, PasswordSet, PasswordSetting, Permitted, Recovery,
-  RecoveryCodes, Resource, Subject, User, UsernameChange, Welcome,
+  GroupRename, Guest, Invitation, Invitee, InviteLink, InviteResult,
+  InviteStatus, JoinableGroup, LinkPreview, LinkTarget, ManagedAccount,
+  ManagedGroup, Membership, NamedSubject, NewAccount, Password, PasswordChange,
+  PasswordReplacement, PasswordReset, PasswordResetRequest, PasswordSet,
+  Permitted, Recovery, RecoveryCodes, Resource, Subject, User, UsernameChange,
+  Welcome,
 }
 import sttp.tapir.{FieldName, Schema, SchemaType, Validator}
 
@@ -33,17 +33,16 @@ object Schemas:
   // Bounds every name; passwords and email addresses are bounded below.
   private given Schema[String] = bounded(maxNameLength)
 
-  given Schema[User]            = Schema.derived
-  given Schema[AuthRules]       = Schema.derived
-  given Schema[RecoveryCodes]   = Schema.derived
-  given Schema[Group]           = Schema.derived
-  given Schema[ManagedGroup]    = Schema.derived
-  given Schema[GroupDetails]    = Schema.derived
-  given Schema[GroupRename]     = Schema.derived
-  given Schema[Invitation]      = Schema.derived
-  given Schema[GroupInvitation] = Schema.derived
-  given Schema[JoinableGroup]   = Schema.derived
-  given Schema[Membership]      = Schema.derived
+  given Schema[User]          = Schema.derived
+  given Schema[AuthRules]     = Schema.derived
+  given Schema[RecoveryCodes] = Schema.derived
+  given Schema[Group]         = Schema.derived
+  given Schema[ManagedGroup]  = Schema.derived
+  given Schema[GroupDetails]  = Schema.derived
+  given Schema[GroupRename]   = Schema.derived
+  given Schema[Invitation]    = Schema.derived
+  given Schema[JoinableGroup] = Schema.derived
+  given Schema[Membership]    = Schema.derived
 
   /**
     * The schema of an invitee as its codec sends it: its kind, then a person's
@@ -126,7 +125,6 @@ object Schemas:
 
   given Schema[Grant] = Schema.derived
 
-  given Schema[Manager]        = Schema.derived
   given Schema[PasswordSet]    = Schema.derived
   given Schema[ManagedAccount] = Schema.derived
   given Schema[UsernameChange] = Schema.derived
@@ -139,10 +137,6 @@ object Schemas:
 
   given Schema[CreatedAccount] = Schema
     .derived[CreatedAccount]
-    .modify(_.password)(_ => bounded(maxPasswordLength))
-
-  given Schema[PasswordSetting] = Schema
-    .derived[PasswordSetting]
     .modify(_.password)(_ => bounded(maxPasswordLength))
 
   /** The schema of a value beside its reader's access. */
@@ -210,8 +204,8 @@ object Schemas:
     .modify(_.current)(_ => bounded(maxPasswordLength))
     .modify(_.replacement)(_ => bounded(maxPasswordLength))
 
-  given Schema[PasswordCheck] = Schema
-    .derived[PasswordCheck]
+  given Schema[Password] = Schema
+    .derived[Password]
     .modify(_.password)(_ => bounded(maxPasswordLength))
 
   given Schema[Recovery] = Schema

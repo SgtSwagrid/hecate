@@ -49,19 +49,26 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   singleton case is made before its companion's strings are set, so `Subject.systemKind` would be
   null there. Groups are joined by invitation (which records who sent it), by a request a manager
   admits (only of a group the asker can see: public, or within one they belong to), or by an
-  invite link. One group sits inside another only as its *member* (`group_member_groups`), of as
-  many groups as it likes; there is no parent: invited by a manager of the other (`inviteGroup`,
-  only a group the inviter can see, `group_group_invitations`), accepted by whoever may `Edit` it,
-  ended by either side's managers, or made in place (`GroupDetails.memberOf`, each needing `Edit`,
-  else `ParentGroupMissing`). Every walk upwards (`enclosure`, `climbs`) or downwards (`within`)
+  invite link. Users and groups are members alike: one `group_members` table (`member_kind`,
+  `member_id`) and one `group_invitations` table (`invitee_kind`, `invitee_id`), and one code path
+  per operation (`invite`, `accept`, `decline`, `remove`), never a copy per kind. Consent for a
+  subject is `GroupStore.consentsFor`: the user is it, or may `Edit` its `Subject.resource` (their
+  account, or the group), so account managers answer and remove for the accounts they manage;
+  `remove` is allowed to the group's managers and to whoever consents for the member. A group is
+  a member of as many groups as it likes; there is no parent: invited by a manager of the other
+  (only a group the inviter can see), accepted by whoever may `Edit` it, ended by either side's
+  managers, or made in place (`GroupDetails.memberOf`, each needing `Edit`, else
+  `ParentGroupMissing`). Members and managers see member groups by name, never who is in them.
+  Every walk upwards (`enclosure`, `climbs`) or downwards (`within`)
   follows that one relation, so subjects, grants, `membersWithin`, joinable groups and
   `Membership.enclosing` (outermost first, `GroupStore.above`) all read it. No group is ever within
   itself: every join first locks the member and every group enclosing the other
   (`lockEnclosing`, grown until stable), then checks (`ensureOutside`), which a concurrent ring
   of joins cannot slip past; such joins may deadlock, so `untangled` runs one the database rolled
-  back again (SQLSTATE class `40`). The `groups` table keeps the `parent_id` column of versions
-  that nested groups, written `NULL` and never read; `AuthTables.createIfNotExists` turns each
-  one left into a membership and clears it (`carryNestingOver`, idempotent). `invite` answers an
+  back again (SQLSTATE class `40`). Earlier shapes (`user_id` columns, `group_member_groups`,
+  `group_group_invitations`, `user_groups.parent_id`) are carried over by `createIfNotExists`
+  (`rebuild` sets a table aside as `<name>_earlier`, makes it anew and copies, each step
+  recognised again so that an interrupted upgrade finishes). `invite` answers an
   `Offer` with its `InviteStatus`; `LinkStore`/`LinkService` keep one link
   per group or resource, each a random `InviteCode` (six hexadecimal digits, any case, always one of 0-9; a stored code
   no longer valid counts as no link, and `ensure` replaces it), and a link

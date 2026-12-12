@@ -2,8 +2,8 @@ package com.alecdorrington.hecate
 package tapir
 
 import com.alecdorrington.hecate.model.{
-  Group, GroupDetails, GroupInvitation, GroupRename, Invitation, Invitee,
-  InviteResult, JoinableGroup, ManagedGroup, Membership, Subject,
+  Group, GroupDetails, GroupRename, Invitation, Invitee, InviteResult,
+  JoinableGroup, ManagedGroup, Membership, Subject,
 }
 import com.alecdorrington.hecate.tapir.Schemas.given
 import sttp.tapir.*
@@ -52,12 +52,6 @@ object GroupApi:
     .get
     .in("api" / "groups" / "mine")
     .out(jsonBody[List[Membership]])
-
-  /** An endpoint that withdraws the signed-in user from a group. */
-  val leave: AuthApi.Secured[Long, Unit] = AuthApi
-    .secured
-    .delete
-    .in(group / "membership")
 
   /**
     * An endpoint that makes the signed-in user a member of a group they may
@@ -161,12 +155,12 @@ object GroupApi:
     .in(group / "invite-link")
 
   /**
-    * An endpoint that invites a person, by username, or a group, as a member,
-    * to a group, answering whom it invited and what came of it. Inviting a
-    * member or an invitee changes nothing; inviting an applicant admits them,
-    * and inviting oneself, or anyone or any group the inviter may agree for,
-    * joins. A group that encloses the group invited to is refused, as it would
-    * be within itself.
+    * An endpoint that invites a user, by username, or a group, as a member, to
+    * a group, answering whom it invited and what came of it. Inviting a member
+    * or an invitee changes nothing; inviting an applicant admits them, and
+    * inviting oneself, or anyone or any group the inviter may agree for, joins.
+    * A group that encloses the group invited to is refused, as it would be
+    * within itself.
     */
   val invite: AuthApi.Secured[(Long, Invitee), InviteResult] = AuthApi
     .secured
@@ -174,43 +168,6 @@ object GroupApi:
     .in(group / "invitations")
     .in(jsonBody[Invitee])
     .out(jsonBody[InviteResult])
-
-  /**
-    * An endpoint that takes a group out of another, or withdraws its invitation
-    * to it, for whoever may change either.
-    */
-  val removeGroup: AuthApi.Secured[(Long, Long), Unit] = AuthApi
-    .secured
-    .delete
-    .in(group / "member-groups" / path[Long]("member"))
-
-  /**
-    * An endpoint that lists the pending invitations for groups the signed-in
-    * user may change to become members of others.
-    */
-  val groupInvitations: AuthApi.Secured[Unit, List[GroupInvitation]] = AuthApi
-    .secured
-    .get
-    .in("api" / "group-invitations")
-    .out(jsonBody[List[GroupInvitation]])
-
-  /**
-    * An endpoint that accepts an invitation for a group the signed-in user may
-    * change, making it a member of the other.
-    */
-  val acceptGroup: AuthApi.Secured[Long, Unit] = AuthApi
-    .secured
-    .post
-    .in("api" / "group-invitations" / path[Long]("invitation") / "accept")
-
-  /**
-    * An endpoint that declines an invitation for a group the signed-in user may
-    * change, deleting it.
-    */
-  val declineGroup: AuthApi.Secured[Long, Unit] = AuthApi
-    .secured
-    .post
-    .in("api" / "group-invitations" / path[Long]("invitation") / "decline")
 
   /**
     * An endpoint that admits to a group a user who has asked to join it.
@@ -222,15 +179,22 @@ object GroupApi:
     .in(group / "members" / path[Long]("member"))
 
   /**
-    * An endpoint that removes a user from a group: a member, an invitee whose
-    * invitation is cancelled, or an applicant whose request is declined.
+    * An endpoint that takes a user or group out of a group, as in
+    * `DELETE /api/groups/3/members/user/7`: a member, an invitee whose
+    * invitation is withdrawn, or an applicant whose request is declined.
+    * Whoever may change the group may, as may whoever may agree for the one
+    * removed: a user leaving, or whoever may change their account or the group
+    * removed.
     */
-  val remove: AuthApi.Secured[(Long, Long), Unit] = AuthApi
+  val remove: AuthApi.Secured[(Long, Subject), Unit] = AuthApi
     .secured
     .delete
-    .in(group / "members" / path[Long]("member"))
+    .in(group / "members" / Subjects.path)
 
-  /** An endpoint that lists the pending invitations sent to the signed-in user. */
+  /**
+    * An endpoint that lists the pending invitations the signed-in user may
+    * answer: those sent to them, and to the groups they may change.
+    */
   val invitations: AuthApi.Secured[Unit, List[Invitation]] = AuthApi
     .secured
     .get
@@ -238,8 +202,8 @@ object GroupApi:
     .out(jsonBody[List[Invitation]])
 
   /**
-    * An endpoint that accepts one of the signed-in user's invitations, joining
-    * its group.
+    * An endpoint that accepts an invitation the signed-in user may answer,
+    * making its invitee a member of its group.
     */
   val accept: AuthApi.Secured[Long, Unit] = AuthApi
     .secured
@@ -247,7 +211,7 @@ object GroupApi:
     .in("api" / "invitations" / path[Long]("invitation") / "accept")
 
   /**
-    * An endpoint that declines one of the signed-in user's invitations,
+    * An endpoint that declines an invitation the signed-in user may answer,
     * deleting it.
     */
   val decline: AuthApi.Secured[Long, Unit] = AuthApi

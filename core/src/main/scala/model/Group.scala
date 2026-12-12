@@ -80,12 +80,12 @@ final case class NamedSubject(subject: Subject, name: Option[String])
   *   [[Access.Own]] to delete it and choose who manages it.
   *
   * @param members
-  *   The users directly in the group, sorted by username. Users only in its
-  *   member groups are not included.
+  *   The users and groups directly in the group: users by username, then groups
+  *   by name. Those only in its member groups are not included.
   *
   * @param invitees
-  *   The users invited who have not yet accepted, sorted by username. They are
-  *   not members.
+  *   The users and groups invited who have not yet accepted, in the same order.
+  *   They are not members.
   *
   * @param applicants
   *   The users who have asked to join and await an answer, sorted by username.
@@ -95,14 +95,6 @@ final case class NamedSubject(subject: Subject, name: Option[String])
   *   The code of the group's invite link, or `None` if it has none or the
   *   reader may not change who is in the group.
   *
-  * @param memberGroups
-  *   The groups directly in the group, sorted by name, whose members belong to
-  *   it through them. Their own members are not included.
-  *
-  * @param invitedGroups
-  *   The groups invited to be members of it that have not yet accepted, sorted
-  *   by name.
-  *
   * @param memberOf
   *   The groups it is directly a member of, sorted by name, which its members
   *   belong to through it.
@@ -111,12 +103,10 @@ final case class ManagedGroup
   (
     group: Group,
     access: Access,
-    members: List[User],
-    invitees: List[User] = List.empty,
+    members: List[NamedSubject],
+    invitees: List[NamedSubject] = List.empty,
     applicants: List[User] = List.empty,
     inviteCode: Option[String] = None,
-    memberGroups: List[Group] = List.empty,
-    invitedGroups: List[Group] = List.empty,
     memberOf: List[Group] = List.empty,
   )
   derives Codec.AsObject
@@ -131,8 +121,8 @@ final case class ManagedGroup
   *   Whoever holds [[Access.Own]] over the group.
   *
   * @param members
-  *   The users directly in the group, the reader among them, sorted by
-  *   username.
+  *   The users and groups directly in the group, the reader among them: users
+  *   by username, then groups by name.
   *
   * @param enclosing
   *   The groups enclosing it, which it is a member of directly or through other
@@ -144,35 +134,16 @@ final case class Membership
   (
     group: Group,
     owners: List[NamedSubject],
-    members: List[User],
+    members: List[NamedSubject],
     enclosing: List[Group] = List.empty,
   )
   derives Codec.AsObject
 
 /**
-  * A pending invitation to join a group, as the invited user sees it.
-  *
-  * @param id
-  *   The identifier of the invitation, assigned by the store.
-  *
-  * @param group
-  *   The group invited to.
-  *
-  * @param inviter
-  *   The user who sent the invitation, or `None` if their account is gone.
-  */
-final case class Invitation
-  (
-    id: Long,
-    group: Group,
-    inviter: Option[User],
-  )
-  derives Codec.AsObject
-
-/**
-  * A pending invitation for a group to become a member of another, as those who
-  * may change the invited group see it. Accepting makes the invited group's
-  * members, and those of every group within it, belong to the other through it.
+  * A pending invitation to join a group, as whoever may answer it sees it: the
+  * user invited, or anyone who may change the user's account or the group
+  * invited. Accepting a group's makes its members, and those of every group
+  * within it, belong to the other through it.
   *
   * @param id
   *   The identifier of the invitation, assigned by the store.
@@ -181,17 +152,18 @@ final case class Invitation
   *   The group invited to.
   *
   * @param invitee
-  *   The group invited.
+  *   The user or group invited.
   *
   * @param inviter
-  *   The user who sent the invitation, or `None` if their account is gone.
+  *   The user who sent the invitation: absent if their account is gone, and
+  *   withheld from a reader who may not be told.
   */
-final case class GroupInvitation
+final case class Invitation
   (
     id: Long,
     group: Group,
-    invitee: Group,
-    inviter: Option[User],
+    invitee: NamedSubject,
+    inviter: Gated[User],
   )
   derives Codec.AsObject
 
