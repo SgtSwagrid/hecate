@@ -600,7 +600,8 @@ final class GrantStore
     granted(resource)
       .map(
         _.filter(grant => action.coveredBy(meaning(kind, Seq(grant.role.name))))
-          .map(_.subject),
+          .map(_.subject)
+          .distinct,
       )
       .flatMap(subjects.usersOf)
 
@@ -704,7 +705,7 @@ final class GrantStore
     )
     : DBIO[List[(Resource[?], Set[Long])]] =
     ownedSolelyBy(from).flatMap(orphaned =>
-      val theirs = from.flatMap(_.resource).toSet
+      val theirs = from.flatMap(_.resource).toSet[Resource[?]]
       DBIO
         .sequence(
           orphaned

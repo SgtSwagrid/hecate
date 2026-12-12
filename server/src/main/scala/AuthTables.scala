@@ -1005,7 +1005,7 @@ final case class InviteLinkRow
         kind <- resourceKind
         id   <- resourceId
         name <- role
-      yield LinkTarget.Sharing(Resource(kind, id), Role(name)),
+      yield LinkTarget.Sharing(Resource.of(kind, id), Role(name)),
     )
 
 object InviteLinkRow:
@@ -1218,7 +1218,7 @@ final case class GrantRow
   def toGrant: Option[Grant] = Subject
     .of(subjectKind, subjectId)
     .map(Grant(
-      Resource(resourceKind, resourceId),
+      Resource.of(resourceKind, resourceId),
       _,
       Role(role),
     ))

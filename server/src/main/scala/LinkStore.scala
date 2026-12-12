@@ -69,7 +69,7 @@ final class LinkStore(tables: AuthTables):
     * @return
     *   An action yielding the link, or `None`.
     */
-  def over(resource: Resource): DBIO[Option[InviteLink]] = to(
+  def over(resource: Resource[?]): DBIO[Option[InviteLink]] = to(
     LinkTarget.Sharing(resource, Role.Viewer),
   ).map(_.flatMap(row =>
     row
