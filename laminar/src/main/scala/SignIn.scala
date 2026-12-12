@@ -2,7 +2,6 @@ package com.alecdorrington.hecate
 package laminar
 
 import com.alecdorrington.hecate.client.AuthState
-import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.LinkTarget
 import com.alecdorrington.laminarcomponents.{FieldText, Visible}
 import com.raquo.laminar.api.L.*
@@ -38,7 +37,10 @@ object SignIn:
     * Draws the sign-in screen.
     *
     * @param auth
-    *   The state signing in, whose wording the screen is in.
+    *   The state signing in, which the screen drives.
+    *
+    * @param words
+    *   The words the screen says, such as `SignInWording.of(language)`.
     *
     * @param title
     *   The heading atop the card, such as the site's name.
@@ -60,13 +62,13 @@ object SignIn:
   def apply
     (
       auth: AuthState,
+      words: SignInWording,
       title: String,
       corner: Modifier[HtmlElement] = emptyMod,
       invite: Option[String] = None,
       arrive: LinkTarget => Unit = _ => (),
     )
     : HtmlElement =
-    val words    = auth.wording
     val modes    = new EventBus[Mode]
     val fields   = Fields()
     val capsLock = new EventBus[Boolean]
@@ -142,8 +144,13 @@ object SignIn:
           fields.password,
           capsLock.writer,
         ),
-        AuthForm.passwordRule(auth).amend(shownUnless(mode, Mode.SignIn)),
-        AuthForm.capsLockHint(auth, capsLock.events.startWith(false)),
+        AuthForm
+          .passwordRule(auth, words)
+          .amend(shownUnless(mode, Mode.SignIn)),
+        AuthForm.capsLockHint(
+          words,
+          capsLock.events.startWith(false),
+        ),
       ),
       // Asked only once the password given is right, so it is kept from there.
       div(
@@ -154,11 +161,15 @@ object SignIn:
           fields.replacement,
           capsLock.writer,
         ),
-        AuthForm.passwordRule(auth),
+        AuthForm.passwordRule(auth, words),
       ),
       AuthForm.error(auth),
       AuthForm.notice(auth),
-      AuthForm.submitButton(auth, mode.map(submitLabel(words))),
+      AuthForm.submitButton(
+        auth,
+        words,
+        mode.map(submitLabel(words)),
+      ),
       AuthForm.links(
         children <--
           mode
@@ -231,7 +242,7 @@ object SignIn:
         form.replacement,
       )
 
-  private def note(words: Wording)(mode: Mode, invited: Boolean): String =
+  private def note(words: SignInWording)(mode: Mode, invited: Boolean): String =
     mode match
       case Mode.SignIn if invited => words.invitedNote
       case Mode.SignIn            => words.signInNote
@@ -241,7 +252,7 @@ object SignIn:
       case Mode.Guest             => words.guestNote
       case Mode.Replace           => words.choosePasswordNote
 
-  private def submitLabel(words: Wording)(mode: Mode): String = mode match
+  private def submitLabel(words: SignInWording)(mode: Mode): String = mode match
     case Mode.SignIn   => words.signInButton
     case Mode.Register => words.createAccountButton
     case Mode.Forgot   => words.sendResetLinkButton
@@ -251,7 +262,11 @@ object SignIn:
 
   /** The modes a mode's links lead to, each with its link's label. */
   private def ways
-    (words: Wording, mode: Mode, email: Boolean)
+    (
+      words: SignInWording,
+      mode: Mode,
+      email: Boolean,
+    )
     : List[(String, Mode)] =
     val back = words.backToSignInButton -> Mode.SignIn
     mode match

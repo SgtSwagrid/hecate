@@ -161,24 +161,27 @@ object AuthForm:
     * @param auth
     *   The state reading the rules.
     *
+    * @param words
+    *   The words the rule is written in.
+    *
     * @return
     *   The rule's hint, empty until the rules are read.
     */
-  def passwordRule(auth: AuthState): HtmlElement = p(
+  def passwordRule(auth: AuthState, words: SignInWording): HtmlElement = p(
     cls := "hecate-hint",
     child.text <--
       auth
         .rules
-        .map(_.fold("")(rules =>
-          auth.wording.atLeastCharacters(rules.minPasswordLength),
-        )),
+        .map(
+          _.fold("")(rules => words.atLeastCharacters(rules.minPasswordLength)),
+        ),
   )
 
   /**
     * Draws a warning shown while Caps Lock is on.
     *
-    * @param auth
-    *   The state whose wording it is in.
+    * @param words
+    *   The words the warning is written in.
     *
     * @param capsLock
     *   Whether Caps Lock is on.
@@ -188,13 +191,13 @@ object AuthForm:
     */
   def capsLockHint
     (
-      auth: AuthState,
+      words: SignInWording,
       capsLock: Signal[Boolean],
     )
     : HtmlElement = p(
     cls := "hecate-hint hecate-warning",
     Visible.when(capsLock),
-    auth.wording.capsLockOn,
+    words.capsLockOn,
   )
 
   /**
@@ -230,25 +233,31 @@ object AuthForm:
     * @param auth
     *   The state making the request.
     *
+    * @param words
+    *   The words the button says while a request is on its way in.
+    *
     * @param label
     *   The button's label while no request is on its way.
     *
     * @return
     *   The button.
     */
-  def submitButton(auth: AuthState, label: Signal[String]): HtmlElement =
-    button(
-      typ := "submit",
-      cls := "hecate-button hecate-button-primary",
-      disabled <-- auth.pending,
-      child.text <--
-        auth
-          .pending
-          .combineWith(label)
-          .map((busy, idle) =>
-            if busy then auth.wording.workingButton else idle,
-          ),
+  def submitButton
+    (
+      auth: AuthState,
+      words: SignInWording,
+      label: Signal[String],
     )
+    : HtmlElement = button(
+    typ := "submit",
+    cls := "hecate-button hecate-button-primary",
+    disabled <-- auth.pending,
+    child.text <--
+      auth
+        .pending
+        .combineWith(label)
+        .map((busy, idle) => if busy then words.workingButton else idle),
+  )
 
   /**
     * Draws a button the width of the card that submits nothing.

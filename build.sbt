@@ -113,6 +113,7 @@ lazy val hecateLaminar = project
     Dependencies.scalajs,
     Dependencies.laminar,
     Dependencies.laminarComponents,
+    Dependencies.megalingual,
     Dependencies.munitCatsEffect,
   )
 

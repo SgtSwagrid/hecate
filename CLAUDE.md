@@ -182,9 +182,12 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
 - `laminar` (`com.alecdorrington.hecate.laminar`) - the views drawn for the client: `SignIn` (signing in, creating an
   account, a reset link, a recovery code, replacing a temporary password, and continuing as a guest from an invite link),
   `EmailLinks` (the pages mailed links lead to) and `AuthForm`, the parts both are made of, public so that a host's own
-  forms about accounts match them. Every word is `AuthState.wording` (a public `val` for this), so the screen's phrases
-  are `Wording` members like any other. Styled with Laminar Components (`laminar-components`, from Maven Central, whose
-  source lives in Themis): a `Stylesheet` in the `hecate` cascade layer, classes beginning `hecate-`, colours from its
+  forms about accounts match them. Every word is a `SignInWording` the host passes in, never core `Wording`, so the screen's
+  text and its translations live here: one object per language in `laminar/i18n` (overriding every member, or a layer's
+  differences, as `LatinAmericanSpanish` over `Spanish`), keyed by Megalingual's `Language` in `SignInWording.localised`,
+  which reads any other language in its nearest. A new phrase is a member there and a translation in every language.
+  Styled with Laminar Components (`laminar-components`, from Maven Central): a `Stylesheet` in the `hecate` cascade
+  layer, classes beginning `hecate-`, colours from its
   `Theme` tokens plus `AuthForm.backdrop` and `success`. Only `laminar` depends on Laminar Components: keep it that
   way, so that a host drawing its own views never needs it.
 

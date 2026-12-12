@@ -15,7 +15,10 @@ object EmailLinks:
     * Draws a reset link's page, which sets a password and signs in.
     *
     * @param auth
-    *   The state resetting the password, whose wording the page is in.
+    *   The state resetting the password, which the page drives.
+    *
+    * @param words
+    *   The words the page says, such as `SignInWording.of(language)`.
     *
     * @param token
     *   The link's token.
@@ -35,13 +38,13 @@ object EmailLinks:
   def reset
     (
       auth: AuthState,
+      words: SignInWording,
       token: String,
       leave: () => Unit,
       title: String,
       corner: Modifier[HtmlElement] = emptyMod,
     )
     : HtmlElement =
-    val words    = auth.wording
     val password = FieldText()
     val capsLock = new EventBus[Boolean]
     AuthForm.card(title, corner)(
@@ -55,7 +58,7 @@ object EmailLinks:
           .map(_.isDefined)
           .distinct
           .map:
-            case true  => finished(auth, leave)
+            case true  => finished(auth, words, leave)
             case false => div(
                 AuthForm.passwordField(
                   Val(words.newPasswordLabel),
@@ -63,10 +66,17 @@ object EmailLinks:
                   password,
                   capsLock.writer,
                 ),
-                AuthForm.passwordRule(auth),
-                AuthForm.capsLockHint(auth, capsLock.events.startWith(false)),
+                AuthForm.passwordRule(auth, words),
+                AuthForm.capsLockHint(
+                  words,
+                  capsLock.events.startWith(false),
+                ),
                 AuthForm.error(auth),
-                AuthForm.submitButton(auth, Val(words.resetPasswordButton)),
+                AuthForm.submitButton(
+                  auth,
+                  words,
+                  Val(words.resetPasswordButton),
+                ),
                 AuthForm.links(AuthForm.link(words.backToSignInButton, leave)),
               ),
     )
@@ -76,7 +86,10 @@ object EmailLinks:
     * opening, as mail scanners open every link.
     *
     * @param auth
-    *   The state confirming the address, whose wording the page is in.
+    *   The state confirming the address, which the page drives.
+    *
+    * @param words
+    *   The words the page says, such as `SignInWording.of(language)`.
     *
     * @param token
     *   The link's token.
@@ -96,13 +109,13 @@ object EmailLinks:
   def confirm
     (
       auth: AuthState,
+      words: SignInWording,
       token: String,
       leave: () => Unit,
       title: String,
       corner: Modifier[HtmlElement] = emptyMod,
     )
     : HtmlElement =
-    val words    = auth.wording
     val answered = auth
       .notice
       .combineWith(auth.error)
@@ -122,15 +135,24 @@ object EmailLinks:
       ),
       AuthForm.error(auth),
       child <-- answered.map:
-        case true  => finished(auth, leave)
-        case false =>
-          AuthForm.submitButton(auth, Val(words.confirmAddressButton)),
+        case true  => finished(auth, words, leave)
+        case false => AuthForm.submitButton(
+            auth,
+            words,
+            Val(words.confirmAddressButton),
+          ),
     )
 
-  private def finished(auth: AuthState, leave: () => Unit): HtmlElement = div(
+  private def finished
+    (
+      auth: AuthState,
+      words: SignInWording,
+      leave: () => Unit,
+    )
+    : HtmlElement = div(
     AuthForm.notice(auth),
     AuthForm.action(
-      auth.wording.continueButton,
+      words.continueButton,
       primary = true,
       leave,
     ),

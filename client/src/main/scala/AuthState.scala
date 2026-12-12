@@ -24,7 +24,7 @@ import scala.scalajs.js.URIUtils.encodeURIComponent
   *   The wording of this state's own messages. The server's refusals arrive
   *   already worded, in the language of the `language` cookie.
   */
-final class AuthState(val wording: Wording = Wording.english):
+final class AuthState(wording: Wording = Wording.english):
 
   // Bound to the page, not a view, so that every request arrives whether or not
   // anything is on screen.

@@ -801,16 +801,19 @@ a password someone else set, and, from an invite link, continuing as a guest (wh
 mailed links lead to.
 
 ```scala
-import com.alecdorrington.hecate.laminar.{EmailLinks, SignIn}
+import com.alecdorrington.hecate.laminar.{EmailLinks, SignIn, SignInWording}
 
 div(child.maybe <-- auth.user.combineWith(auth.ready).map {
-  case (None, true) => Some(SignIn(auth, "My site", corner = languageMenu))
+  case (None, true) => Some(SignIn(auth, SignInWording.of(language), "My site", corner = languageMenu))
   case _            => None
 })
 ```
 
-Every word is the `AuthState`'s `Wording`, so the screen speaks whatever language the state
-was given. `AuthForm` holds the parts the screens are made of (`card`, `field`,
+Every word is the `SignInWording` you pass, which `hecate-laminar` writes in 52 languages:
+`SignInWording.of(language)` takes a [Megalingual](https://github.com/SgtSwagrid/megalingual)
+`Language` and reads any it has no text for in its nearest (`forTag` takes a browser's tag), or
+implement `SignInWording` yourself. Refusals shown on the screen are still the `AuthState`'s
+`Wording`. `AuthForm` holds the parts the screens are made of (`card`, `field`,
 `passwordField`, `passwordRule`, `submitButton`, `links`, ...), for your own forms about
 accounts to match them. Their classes begin `hecate-`, in the `hecate` cascade layer, so any
 rule of yours outweighs them, and their colours are Laminar Components' `--lc-*` tokens, with

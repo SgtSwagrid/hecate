@@ -13,6 +13,7 @@ object Dependencies:
     val scalajs           = "2.8.1"
     val laminar           = "18.0.0-M5"
     val laminarComponents = "0.1.0"
+    val megalingual       = "0.9.0"
     val munitCatsEffect   = "2.2.1"
     val sttpClient        = "3.11.0"
     val angusMail         = "2.0.5"
@@ -54,6 +55,9 @@ object Dependencies:
 
   lazy val laminarComponents = libraryDependencies ++=
     Seq("com.alecdorrington" %% "laminar-components" % V.laminarComponents)
+
+  lazy val megalingual = libraryDependencies ++=
+    Seq("com.alecdorrington" %% "megalingual" % V.megalingual)
 
   lazy val munitCatsEffect = libraryDependencies ++=
     Seq("org.typelevel" %% "munit-cats-effect" % V.munitCatsEffect % Test)
