@@ -352,7 +352,7 @@ object EndpointsSuite:
 
     override val ownershipByLink: String = "Kein Eigentum per Link."
 
-    override def principalMissing: String = "Niemand gefunden."
+    override def subjectMissing: String = "Niemand gefunden."
 
   /** German where a request asks for it, and English otherwise. */
   private val bilingual: Option[String] => Wording =

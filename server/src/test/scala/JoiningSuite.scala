@@ -5,7 +5,7 @@ import Fixtures.{enrol, refusal, register}
 import cats.effect.IO
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  GroupDetails, Invitation, InviteCode, LinkTarget, Principal, User,
+  GroupDetails, Invitation, InviteCode, LinkTarget, Subject, User,
 }
 import munit.CatsEffectSuite
 
@@ -81,8 +81,8 @@ class JoiningSuite extends CatsEffectSuite:
           List(team.id -> true),
         )
         assertEquals(
-          found.map(_.owners.map(_.principal)),
-          List(List(Principal.Person(owner.id))),
+          found.map(_.owners.map(_.subject)),
+          List(List(Subject.User(owner.id))),
         )
         // They belong to the department, so they see the team is in it.
         assertEquals(

@@ -3,17 +3,17 @@ package server
 
 import cats.effect.IO
 import com.alecdorrington.hecate.model.{
-  Access, Grant, LinkTarget, Principal, Resource,
+  Access, Grant, LinkTarget, Resource, Subject,
 }
 import slick.dbio.DBIO
 
 /**
-  * A store of grants: which principals hold which access over which resources,
-  * named in the host's own terms. Access is resolved against the principals the
+  * A store of grants: which subjects hold which access over which resources,
+  * named in the host's own terms. Access is resolved against the subjects the
   * caller supplies; [[Permissions]] joins this with [[GroupStore]].
   *
   * Writes are returned as actions to compose into the host's transactions. A
-  * principal holds at most one grant per resource only if the caller locks the
+  * subject holds at most one grant per resource only if the caller locks the
   * resource's own row earlier in the same transaction before [[grant]],
   * [[raise]] or [[revokeOver]], as the check-then-insert races under
   * `READ COMMITTED` otherwise. A resource created in the same transaction needs
@@ -33,7 +33,7 @@ final class GrantStore(tables: AuthTables, db: Transactor):
   private val links = LinkStore(tables)
 
   /**
-    * Grants a principal exactly the given access over a resource, replacing any
+    * Grants a subject exactly the given access over a resource, replacing any
     * it held, higher or lower. Locks a person's row, so that a grant and the
     * person's [[AccountStore.delete]] take turns.
     *
@@ -43,12 +43,12 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     * @return
     *   An action storing the grant, in a transaction joining the caller's.
     */
-  def grant(granted: Grant): DBIO[Unit] = lockPerson(granted.principal)
+  def grant(granted: Grant): DBIO[Unit] = lockAccount(granted.subject)
     .flatMap(_ => replace(granted))
     .transactionally
 
   /**
-    * Grants a principal at least the given access over a resource, keeping any
+    * Grants a subject at least the given access over a resource, keeping any
     * higher access it holds. Locks as [[grant]] does.
     *
     * @param granted
@@ -57,10 +57,8 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     * @return
     *   An action storing the grant unless as much is held already.
     */
-  def raise(granted: Grant): DBIO[Unit] = lockPerson(granted.principal)
-    .flatMap(_ =>
-      held(granted.resource, granted.principal).map(_.access).result,
-    )
+  def raise(granted: Grant): DBIO[Unit] = lockAccount(granted.subject)
+    .flatMap(_ => held(granted.resource, granted.subject).map(_.access).result)
     .flatMap(levels =>
       if GrantStore.highest(levels).exists(_.includes(granted.access)) then
         DBIO.unit
@@ -68,30 +66,30 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     )
     .transactionally
 
-  private def lockPerson(principal: Principal): DBIO[Unit] = principal match
-    case Principal.Person(id)                  => tables.lockUser(id).unit
-    case Principal.Group(_) | Principal.System => DBIO.unit
+  private def lockAccount(subject: Subject): DBIO[Unit] = subject match
+    case Subject.User(id)                  => tables.lockUser(id).unit
+    case Subject.Group(_) | Subject.System => DBIO.unit
 
   /** The caller must hold the lock [[grant]] takes. */
   private def replace(granted: Grant): DBIO[Unit] = DBIO.seq(
-    held(granted.resource, granted.principal).delete,
+    held(granted.resource, granted.subject).delete,
     tables.grants += GrantRow.of(granted),
   )
 
   /**
-    * Withdraws a principal's access over a resource.
+    * Withdraws a subject's access over a resource.
     *
     * @param resource
     *   The resource to withdraw access over.
     *
-    * @param principal
+    * @param subject
     *   The user or group to withdraw access from.
     *
     * @return
     *   An action withdrawing the grant, doing nothing if there is none.
     */
-  def revoke(resource: Resource, principal: Principal): DBIO[Unit] =
-    held(resource, principal).delete.unit
+  def revoke(resource: Resource, subject: Subject): DBIO[Unit] =
+    held(resource, subject).delete.unit
 
   /**
     * Withdraws every grant over a resource and turns off its invite link. No
@@ -109,34 +107,33 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     .flatMap(_ => links.delete(LinkTarget.Sharing(resource, Access.View)))
 
   /**
-    * Withdraws every grant held by any of the given principals.
+    * Withdraws every grant held by any of the given subjects.
     *
-    * @param principals
+    * @param subjects
     *   The users or groups whose grants to withdraw.
     *
     * @return
     *   An action withdrawing the grants, in the caller's transaction.
     */
-  def revokeHeldBy(principals: Seq[Principal]): DBIO[Unit] =
-    ifAny(principals)(()): held =>
-      tables.grants.filter(heldByAny(_, held)).delete.unit
+  def revokeHeldBy(subjects: Seq[Subject]): DBIO[Unit] = ifAny(subjects)(()):
+    held => tables.grants.filter(heldByAny(_, held)).delete.unit
 
   /**
-    * Finds the resources of which the given principals are, between them, the
+    * Finds the resources of which the given subjects are, between them, the
     * only holders of `Own`. Any other holder counts, even a group with no
-    * members, so this guarantees only that some principal would still hold
-    * `Own`, not that anyone could still reach the resource.
+    * members, so this guarantees only that some subject would still hold `Own`,
+    * not that anyone could still reach the resource.
     *
-    * @param principals
+    * @param subjects
     *   The users and groups about to be deleted together.
     *
     * @return
     *   An action yielding each such resource once, in the caller's transaction.
     */
-  def ownedSolelyBy(principals: Seq[Principal]): DBIO[Seq[Resource]] = tables
+  def ownedSolelyBy(subjects: Seq[Subject]): DBIO[Seq[Resource]] = tables
     .grants
     .filter(mine =>
-      heldByAny(mine, principals) && mine.access === Access.Own.code,
+      heldByAny(mine, subjects) && mine.access === Access.Own.code,
     )
     .filterNot(mine =>
       tables
@@ -144,7 +141,7 @@ final class GrantStore(tables: AuthTables, db: Transactor):
         .filter(other =>
           other.resourceKind === mine.resourceKind &&
           other.resourceId === mine.resourceId &&
-          other.access === Access.Own.code && !heldByAny(other, principals),
+          other.access === Access.Own.code && !heldByAny(other, subjects),
         )
         .exists,
     )
@@ -154,17 +151,17 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     .map(_.map((kind, id) => Resource(kind, id)))
 
   /**
-    * Finds the resources any of the given principals holds `Own` over.
+    * Finds the resources any of the given subjects holds `Own` over.
     *
-    * @param principals
+    * @param subjects
     *   The users or groups.
     *
     * @return
     *   An action yielding each such resource once, in ascending order.
     */
-  def ownedByAny(principals: Seq[Principal]): DBIO[Seq[Resource]] = ifAny(
-    principals,
-  )(Seq.empty[Resource]): owners =>
+  def ownedByAny(subjects: Seq[Subject]): DBIO[Seq[Resource]] = ifAny(subjects)(
+    Seq.empty[Resource],
+  ): owners =>
     tables
       .grants
       .filter(row => heldByAny(row, owners) && row.access === Access.Own.code)
@@ -188,7 +185,7 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     *   A query of the identifiers of those resources.
     */
   def ownedAlone(user: Long, kind: String): Query[Rep[Long], Long, Seq] =
-    val person = Principal.Person(user)
+    val person = Subject.User(user)
     tables
       .grants
       .filter(mine =>
@@ -259,10 +256,10 @@ final class GrantStore(tables: AuthTables, db: Transactor):
 
   /**
     * Resolves the highest access reaching a user over a resource, through a
-    * grant to any of the principals they act as.
+    * grant to any of the subjects they act as.
     *
-    * @param principals
-    *   The principals the user acts as, from [[GroupStore.principalsOf]]:
+    * @param subjects
+    *   The subjects the user acts as, from [[GroupStore.subjectsOf]]:
     *   themselves, every group enclosing them, and any other they act for.
     *
     * @param resource
@@ -274,18 +271,18 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     */
   def access
     (
-      principals: Seq[Principal],
+      subjects: Seq[Subject],
       resource: Resource,
     )
-    : IO[Option[Access]] = db.run(accessOf(principals, resource))
+    : IO[Option[Access]] = db.run(accessOf(subjects, resource))
 
   /** As [[access]], in the caller's transaction. */
   private[server] def accessOf
     (
-      principals: Seq[Principal],
+      subjects: Seq[Subject],
       resource: Resource,
     )
-    : DBIO[Option[Access]] = ifAny(principals)(Option.empty[Access]): held =>
+    : DBIO[Option[Access]] = ifAny(subjects)(Option.empty[Access]): held =>
     reaching(held)
       .filter(matching(resource))
       .map(_.access)
@@ -296,8 +293,8 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     * Lists, in one query, the resources of one kind over which a user holds at
     * least the given access.
     *
-    * @param principals
-    *   The principals the user acts as, as for [[access]].
+    * @param subjects
+    *   The subjects the user acts as, as for [[access]].
     *
     * @param kind
     *   The kind of resource, as the host names it.
@@ -310,20 +307,20 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     */
   def accessible
     (
-      principals: Seq[Principal],
+      subjects: Seq[Subject],
       kind: String,
       least: Access,
     )
-    : IO[Set[Long]] = db.run(accessibleAt(principals, kind, least))
+    : IO[Set[Long]] = db.run(accessibleAt(subjects, kind, least))
 
   /** As [[accessible]], in the caller's transaction. */
   private[server] def accessibleAt
     (
-      principals: Seq[Principal],
+      subjects: Seq[Subject],
       kind: String,
       least: Access,
     )
-    : DBIO[Set[Long]] = ifAny(principals)(Set.empty[Long]): held =>
+    : DBIO[Set[Long]] = ifAny(subjects)(Set.empty[Long]): held =>
     reaching(held)
       .filter(row =>
         row.resourceKind === kind &&
@@ -338,8 +335,8 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     * Resolves, in one query, the highest access a user holds over every
     * resource of one kind that a readable grant reaching them names.
     *
-    * @param principals
-    *   The principals the user acts as, as for [[access]].
+    * @param subjects
+    *   The subjects the user acts as, as for [[access]].
     *
     * @param kind
     *   The kind of resource, as the host names it.
@@ -348,13 +345,13 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     *   An effect producing each resource's identifier mapped to the highest
     *   level the user holds over it.
     */
-  def levels(principals: Seq[Principal], kind: String): IO[Map[Long, Access]] =
-    db.run(levelsAt(principals, kind))
+  def levels(subjects: Seq[Subject], kind: String): IO[Map[Long, Access]] = db
+    .run(levelsAt(subjects, kind))
 
   /** As [[levels]], in the caller's transaction. */
   private[server] def levelsAt
-    (principals: Seq[Principal], kind: String)
-    : DBIO[Map[Long, Access]] = ifAny(principals)(Map.empty[Long, Access]):
+    (subjects: Seq[Subject], kind: String)
+    : DBIO[Map[Long, Access]] = ifAny(subjects)(Map.empty[Long, Access]):
     held =>
       reaching(held)
         .filter(_.resourceKind === kind)
@@ -390,36 +387,34 @@ final class GrantStore(tables: AuthTables, db: Transactor):
     .grants
     .filter(matching(resource))
 
-  private def held(resource: Resource, principal: Principal) =
-    rowsOver(resource).filter(heldBy(_, principal))
+  private def held(resource: Resource, subject: Subject) = rowsOver(resource)
+    .filter(heldBy(_, subject))
 
-  private def heldBy(row: tables.Grants, principal: Principal): Rep[Boolean] =
-    row.principalKind === principal.kind && row.principalId === principal.id
+  private def heldBy(row: tables.Grants, subject: Subject): Rep[Boolean] =
+    row.subjectKind === subject.kind && row.subjectId === subject.id
 
   /**
-    * Whether a grant row is held by any of the principals, with one `IN` per
+    * Whether a grant row is held by any of the subjects, with one `IN` per
     * kind.
     */
   private def heldByAny
     (
       row: tables.Grants,
-      principals: Seq[Principal],
+      subjects: Seq[Subject],
     )
-    : Rep[Boolean] = principals
+    : Rep[Boolean] = subjects
     .groupMap(_.kind)(_.id)
-    .map((kind, ids) =>
-      row.principalKind === kind && (row.principalId inSet ids),
-    )
+    .map((kind, ids) => row.subjectKind === kind && (row.subjectId inSet ids))
     .reduceOption(_ || _)
     .getOrElse(LiteralColumn(false))
 
   private def matching(resource: Resource)(row: tables.Grants): Rep[Boolean] =
     row.resourceKind === resource.kind && row.resourceId === resource.id
 
-  /** The grants to any of the principals. */
-  private def reaching(principals: Seq[Principal]) = tables
+  /** The grants to any of the subjects. */
+  private def reaching(subjects: Seq[Subject]) = tables
     .grants
-    .filter(heldByAny(_, principals))
+    .filter(heldByAny(_, subjects))
 
 object GrantStore:
 

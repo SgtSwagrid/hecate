@@ -4,7 +4,7 @@ package client
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
   Access, GroupDetails, GroupInvitation, GroupRename, Invitation, Invitee,
-  InviteResult, JoinableGroup, ManagedGroup, Membership, Principal, User,
+  InviteResult, JoinableGroup, ManagedGroup, Membership, Subject, User,
 }
 import com.raquo.laminar.api.L.*
 import io.circe.Decoder
@@ -53,13 +53,13 @@ final class GroupsState
   val forest: Signal[List[GroupTree]] = managed.map(GroupsState.nest)
 
   /**
-    * The principals the signed-in user acts as: themselves, every group they
+    * The subjects the signed-in user acts as: themselves, every group they
     * belong to, and the system if they act for it.
     */
-  val principals: Signal[List[Principal]] = listed[Principal]("/api/principals")
+  val subjects: Signal[List[Subject]] = listed[Subject]("/api/subjects")
 
   /** Whether the signed-in user acts for the system. */
-  val system: Signal[Boolean] = principals.map(_.contains(Principal.System))
+  val system: Signal[Boolean] = subjects.map(_.contains(Subject.System))
 
   /** The groups the signed-in user is a member of but does not manage. */
   val memberships: Signal[List[Membership]] =

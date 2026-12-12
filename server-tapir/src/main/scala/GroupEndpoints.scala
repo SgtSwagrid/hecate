@@ -25,9 +25,9 @@ final class GroupEndpoints
   lazy val list: ServerEndpoint[Any, IO] =
     auth.served(GroupApi.list)(user => _ => groups.list(user))
 
-  /** The server endpoint for [[GroupApi.principals]]. */
-  lazy val principals: ServerEndpoint[Any, IO] =
-    auth.served(GroupApi.principals)(user => _ => groups.principals(user))
+  /** The server endpoint for [[GroupApi.subjects]]. */
+  lazy val subjects: ServerEndpoint[Any, IO] =
+    auth.served(GroupApi.subjects)(user => _ => groups.subjects(user))
 
   /** The server endpoint for [[GroupApi.mine]]. */
   lazy val mine: ServerEndpoint[Any, IO] =
@@ -137,7 +137,7 @@ final class GroupEndpoints
   /** The endpoints to serve. */
   lazy val api: List[ServerEndpoint[Any, IO]] = List(
     list,
-    principals,
+    subjects,
     mine,
     joinable,
     leave,

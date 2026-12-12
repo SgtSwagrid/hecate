@@ -94,7 +94,7 @@ class AffectedSuite extends CatsEffectSuite:
           .invite(
             owner,
             team.id,
-            Invitee.Person(invitee.username),
+            Invitee.User(invitee.username),
           )
         told <- world.reported
         sent <- world.groups.invitations(invitee.id)
@@ -104,14 +104,14 @@ class AffectedSuite extends CatsEffectSuite:
           .invite(
             owner,
             team.id,
-            Invitee.Person(invitee.username),
+            Invitee.User(invitee.username),
           )
         _ <- world
           .service
           .invite(
             owner,
             team.id,
-            Invitee.Person(owner.username),
+            Invitee.User(owner.username),
           )
         again <- world.reported
       yield
@@ -234,13 +234,7 @@ class AffectedSuite extends CatsEffectSuite:
           )
         told <- world.reported
         sent <- world.groups.groupInvitations(captain.id)
-        self <- world
-          .service
-          .invite(
-            lead,
-            research.id,
-            Invitee.Person("lead"),
-          )
+        self <- world.service.invite(lead, research.id, Invitee.User("lead"))
       yield
         assertEquals(
           result.map(_.status),

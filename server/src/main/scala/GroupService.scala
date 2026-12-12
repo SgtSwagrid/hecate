@@ -6,7 +6,7 @@ import cats.effect.std.Console
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
   Group, GroupDetails, GroupInvitation, GroupRename, Invitation, Invitee,
-  InviteResult, JoinableGroup, ManagedGroup, Membership, Principal, User,
+  InviteResult, JoinableGroup, ManagedGroup, Membership, Subject, User,
 }
 
 /**
@@ -47,17 +47,17 @@ final class GroupService
     failures.attempt(groups.managed(user.id))
 
   /**
-    * Lists the principals a user acts as: themselves, every group they belong
-    * to, and the system if they act for it.
+    * Lists the subjects a user acts as: themselves, every group they belong to,
+    * and the system if they act for it.
     *
     * @param user
     *   The signed-in user.
     *
     * @return
-    *   An answer with the principals, or a refusal.
+    *   An answer with the subjects, or a refusal.
     */
-  def principals(user: User): Answer[List[Principal]] =
-    failures.attempt(groups.principalsOf(user.id))
+  def subjects(user: User): Answer[List[Subject]] =
+    failures.attempt(groups.subjectsOf(user.id))
 
   /**
     * Lists the groups a user is a member of.
@@ -274,11 +274,11 @@ final class GroupService
     */
   def invite(user: User, group: Long, invitee: Invitee): Answer[InviteResult] =
     invitee match
-      case Invitee.Person(username) => named(username)(
+      case Invitee.User(username) => named(username)(
           groups
             .invite(user.id, group, username.trim)
             .flatTap(offer =>
-              val person = offer.invitee.principal.id
+              val person = offer.invitee.subject.id
               tell(membersChanged(Seq(group), person)) *>
                 offer
                   .invitation

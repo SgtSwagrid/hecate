@@ -92,6 +92,12 @@ one database. Pass `prefix` if its tables need to sit in a namespace of their ow
 That prefix becomes part of the table names, so it must be a constant of your own choosing
 rather than anything a request carries.
 
+`createIfNotExists` also brings tables made by an earlier version to the current shape, once:
+each upgrade recognises the old shape from the database's metadata and leaves a table already
+upgraded alone. An upgrade may rename or rebuild the library's own tables, so stop every
+instance running the earlier version before starting the new one, and update any SQL or views
+of your own that read them. The release notes name each upgrade.
+
 The stores expect `READ COMMITTED` or stricter, and use `SELECT … FOR UPDATE` where the
 profile has it, to serialise the changes that no table constraint can (see *Groups* below).
 On SQLite, which has neither, one writer at a time makes the locks unnecessary, so the
@@ -117,8 +123,8 @@ myEndpoint
 ```
 
 An endpoint of your own that carries the library's model imports its Tapir schemas from
-`hecate-tapir`'s `Schemas.given`, rather than deriving its own, and names a principal in a path
-with `Principals.path` (`person/7`, `group/7`, `system/0`).
+`hecate-tapir`'s `Schemas.given`, rather than deriving its own, and names a subject in a path
+with `Subjects.path` (`user/7`, `group/7`, `system/0`).
 
 ### Serving it without Tapir
 
@@ -207,7 +213,7 @@ each, with the reader's access); `Edit` changes that and the group itself, its n
 and invite link, and invites groups into it; and `Own` also deletes it and chooses who manages
 it. Its creator first holds `Own`, and it may then be run by several people, by another group or
 by the system. A group someone may not act on at the level an action needs is reported to them as
-missing (`GroupMissing`). Its members see it, its owners (each a `Holder`: a user, a group by
+missing (`GroupMissing`). Its members see it, its owners (each a `NamedSubject`: a user, a group by
 name, or the system) and one another (`GET /api/groups/mine`, a `Membership` each, naming every
 group it is within, outermost first, which they belong to through it, without their members), but not who
 is invited to it or asking to join; anyone else sees a group only by name, and only if they are invited to it or may ask
@@ -225,14 +231,14 @@ cascade:
 GroupStore(
   tables,
   db,
-  principals =>
-    val groups = principals.collect { case Principal.Group(id) => id }
+  subjects =>
+    val groups = subjects.collect { case Subject.Group(id) => id }
     myTable.filter(_.groupId inSet groups).delete.map(_ => ()),
 )
 ```
 
-The cascade is handed `Principal`s rather than bare identifiers, because the same hook
-serves account deletion, where the principal is the user themselves; a user and a group
+The cascade is handed `Subject`s rather than bare identifiers, because the same hook
+serves account deletion, where the subject is the user themselves; a user and a group
 may share an identifier, so match on the kind you mean. It runs before the groups
 themselves are removed, so it may still join on them.
 
@@ -249,7 +255,7 @@ LinkService(links, groups, grants, db, groups.named)
 
 ### The system
 
-`Principal.System` is a principal nobody signs in as. Name the people who act for it by their
+`Subject.System` is a subject nobody signs in as. Name the people who act for it by their
 email addresses, and anyone whose *confirmed* address is among them holds whatever is granted to
 it:
 
@@ -258,10 +264,10 @@ GroupStore(tables, db, cascade, resources, operators = Set("ops@example.com"))
 ```
 
 So something owned by the system belongs to every operator, and outlives any one of their
-accounts. `GroupStore.principalsOf(user)` lists whom a user acts as (themselves, every group
-enclosing them, and the system if they act for it), as `GET /api/principals` tells the client;
+accounts. `GroupStore.subjectsOf(user)` lists whom a user acts as (themselves, every group
+enclosing them, and the system if they act for it), as `GET /api/subjects` tells the client;
 `Permissions` resolves every grant against it. An operator may address the system, and so share
-their own things with it. Principals are told apart by their stored kind, never their names, so a
+their own things with it. Subjects are told apart by their stored kind, never their names, so a
 user or group called "System" is just that.
 
 ### Joining a group
@@ -293,7 +299,7 @@ Inviting a username that does not exist is reported as such. That discloses whet
 account exists, and is a deliberate trade so that someone inviting a list of names knows
 which they typed wrongly.
 
-`POST /api/groups/{group}/invitations` takes an `Invitee` (a person by username, or a group by
+`POST /api/groups/{group}/invitations` takes an `Invitee` (a user by username, or a group by
 id) and answers an `InviteResult`: whom it invited, by name, and its `InviteStatus`, `Invited`
 (an invitation awaits them), `Joined` (in at once) or `Member` (already in, nothing changed), so
 that the inviter can be told which.
@@ -479,7 +485,7 @@ which would otherwise be left owned by nobody; they must first pass it on or del
 host's cascade runs before that check, in the same transaction, so a resource it deletes with
 the account (one nobody else has any use for, say), grants and all, is no reason to refuse,
 and a refusal rolls the cascade back with everything else. Another
-owner means another principal holding `Own`: a group or the system counts, even a group with no members
+owner means another subject holding `Own`: a group or the system counts, even a group with no members
 left in it, so this guarantees that something still owns the resource rather than that
 somebody can still open it.
 It is off unless the host application passes an `AccountStore`:
@@ -491,7 +497,7 @@ val accounts = AccountStore(tables, db, users, groups, grants, cascade)
 val auth     = AuthService(users, accounts = Some(accounts))
 
 // One cascade for both: a deleted group, or a deleted user and the groups deleted with them.
-def cascade(principals: Seq[Principal]): DBIO[Unit] = ...
+def cascade(subjects: Seq[Subject]): DBIO[Unit] = ...
 ```
 
 Pass it only once the cascade removes everything of the host's that points at a user.
@@ -525,7 +531,7 @@ these endpoints. Its user keeps their password their own, changing it with the o
 and sees who manages them (`GET /api/auth/managers`); but while it is managed, deleting it, like
 renaming it, is its managers' alone (`AccountManaged`). No grant lets a manager sign in as anyone
 or see their work. Only an account's own people manage it: a group is never granted anything over
-an account, nor owns one made for it, as each of its members would manage it (`PrincipalMissing`).
+an account, nor owns one made for it, as each of its members would manage it (`SubjectMissing`).
 
 Setting a password signs out every session of the account and ends every link sent it by email,
 but leaves its recovery codes, which are its user's; it is reported as `Affected.PasswordSet`, so
@@ -547,7 +553,7 @@ Suspensions and passwords set are the two tables this adds: `suspensions`, a row
 `POST /api/accounts` creates accounts in bulk, all or none, up to `Protocol.maxAccountsPerRequest`
 at once: each a username and, if you like, a password (one is generated otherwise, and every
 password is answered this once, never stored unhashed). They join at once a group the caller may
-change, and are owned by the caller, or by a principal the caller names and may address (a group
+change, and are owned by the caller, or by a subject the caller names and may address (a group
 of colleagues, say). A guest may create none, and nobody more in an hour than
 `AuthPolicy.accountsPerHour` (300 by default), and nobody may ask under more usernames in an hour
 than `AuthPolicy.namesCheckedPerHour` (1000), whether or not they are free, as a refusal names those
@@ -567,7 +573,7 @@ manage it, so `SharingService` refuses to make one.
 
 ### Permissions
 
-A grant gives a `Principal` (a `Person`, a `Group` or the `System`) one level of `Access` over a
+A grant gives a `Subject` (a `User`, a `Group` or the `System`) one level of `Access` over a
 `Resource`: `View`, `Edit` or `Own`, each including those below it. Resources are named in
 your application's terms, as a kind and an identifier, so the library never knows what they are.
 
@@ -576,7 +582,7 @@ val grants      = GrantStore(tables, db)
 val permissions = Permissions(groups, grants)
 
 // In the transaction that creates the thing, so that it is never left without an owner:
-grants.grant(Grant(Resource("document", id), Principal.Person(creator), Access.Own))
+grants.grant(Grant(Resource("document", id), Subject.User(creator), Access.Own))
 
 permissions.access(user, Resource("document", id))       // The highest access reaching the user.
 permissions.accessible(user, "document", Access.View) // Every document they may see.
@@ -666,12 +672,12 @@ deleting an account concerns everyone, as it leaves every group and grant it hel
 
 ### Whom a user may address
 
-`GroupStore.addressable(user)` lists the principals a user may give something to (a document,
+`GroupStore.addressable(user)` lists the subjects a user may give something to (a document,
 access): themselves, the system if they act for it, every group they may change (`Edit`), and
 every member of those groups. Invitees are excluded, as the relation must be one the recipient
 consented to and can end. `GroupStore.addressersOf(user)` is the reverse: whoever may change a
 group the user belongs to, directly or through other groups.
-`GroupStore.mayAddress(user, principal)` answers the same question for one principal in
+`GroupStore.mayAddress(user, subject)` answers the same question for one subject in
 a single query.
 
 ## Client
@@ -760,7 +766,7 @@ ask again who is signed in whenever one is refused.
 | `POST`   | `/api/accounts/{account}/release`       | Stop managing an account.                 |
 | `DELETE` | `/api/accounts/{account}`               | Delete an account you manage.             |
 | `GET`    | `/api/groups`                           | List the groups you manage, and who is in them. |
-| `GET`    | `/api/principals`                       | List whom you act as.                     |
+| `GET`    | `/api/subjects`                         | List whom you act as.                     |
 | `GET`    | `/api/groups/mine`                      | List groups you are in, with members.     |
 | `GET`    | `/api/groups/joinable`                  | List the groups you may ask to join.      |
 | `POST`   | `/api/groups`                           | Create a group.                           |
@@ -788,8 +794,8 @@ ask again who is signed in whenever one is refused.
 | `POST`   | `/api/invite-links/{code}/follow`       | Follow an invite link.                    |
 | `POST`   | `/api/invite-links/{code}/welcome`      | Follow an invite link as a new guest.     |
 | `GET`    | `/api/{kind}/{id}/grants`              | List who holds a resource you own.        |
-| `PUT`    | `/api/{kind}/{id}/grants/{person|group|system}/{id}` | Grant someone access.   |
-| `DELETE` | `/api/{kind}/{id}/grants/{person|group|system}/{id}` | Withdraw someone's access. |
+| `PUT`    | `/api/{kind}/{id}/grants/{user|group|system}/{id}` | Grant someone access.   |
+| `DELETE` | `/api/{kind}/{id}/grants/{user|group|system}/{id}` | Withdraw someone's access. |
 | `GET`    | `/api/{kind}/{id}/invite-link`         | See a resource's invite link.             |
 | `PUT`    | `/api/{kind}/{id}/invite-link`         | Give a resource an invite link.           |
 | `POST`   | `/api/{kind}/{id}/invite-link`         | Replace a resource's invite link.         |

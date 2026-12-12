@@ -8,8 +8,7 @@ import cats.syntax.all.*
 import com.alecdorrington.hecate.api.Protocol
 import com.alecdorrington.hecate.model.{
   Access, AccountCreation, AuthRefusal, CreatedAccount, Grant, ManagedAccount,
-  Manager, PasswordSet, PasswordSetting, Principal, Resource, User,
-  UsernameChange,
+  Manager, PasswordSet, PasswordSetting, Resource, Subject, User, UsernameChange,
 }
 import java.security.SecureRandom
 import scala.util.{Failure, Success}
@@ -192,7 +191,7 @@ final class AccountService
   def create
     (user: User, creation: AccountCreation)
     : Answer[List[CreatedAccount]] =
-    val owner = creation.owner.getOrElse(Principal.Person(user.id))
+    val owner = creation.owner.getOrElse(Subject.User(user.id))
     failures
       .attemptRefusable(
         checked(
@@ -200,9 +199,7 @@ final class AccountService
           // An account managed by a group is managed by each of its members.
           creation
             .owner
-            .collect { case Principal.Group(_) =>
-              AuthRefusal.PrincipalMissing
-            },
+            .collect { case Subject.Group(_) => AuthRefusal.SubjectMissing },
           creationProblem(creation),
         )(
           // The names count before they are checked, as a refusal names
@@ -533,13 +530,13 @@ final class AccountService
     * stored.
     */
   private def mayCreate
-    (user: User, owner: Principal, group: Long)
+    (user: User, owner: Subject, group: Long)
     : IO[Option[AuthRefusal]] =
     for
       addressable <- groups.mayAddress(user.id, owner)
       changeable  <- permissions.access(user.id, Resource.group(group))
     yield Option
-      .unless(addressable)(AuthRefusal.PrincipalMissing)
+      .unless(addressable)(AuthRefusal.SubjectMissing)
       .orElse(Option.unless(changeable.exists(_.includes(Access.Edit)))(
         AuthRefusal.GroupMissing,
       ))
@@ -594,7 +591,7 @@ final class AccountService
   private def store
     (
       user: User,
-      owner: Principal,
+      owner: Subject,
       group: Long,
       made: List[(String, String)],
     )
@@ -614,7 +611,7 @@ final class AccountService
             )
             _ <- groups
               .mayAddressAt(user.id, owner)
-              .flatMap(refuseUnless(_, AuthRefusal.PrincipalMissing))
+              .flatMap(refuseUnless(_, AuthRefusal.SubjectMissing))
             _ <- DBIO.seq(
               stored.map(created =>
                 grants.grant(Grant(
@@ -643,7 +640,7 @@ final class AccountService
   /** Whom creating accounts concerns: their owners, and the group's members. */
   private def createdAffects
     (
-      owner: Principal,
+      owner: Subject,
       group: Long,
       created: Seq[Long],
     )

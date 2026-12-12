@@ -9,7 +9,7 @@ class PermittedSuite extends FunSuite:
   private val permitted = Permitted(
     Grant(
       Resource("document", 7),
-      Principal.Group(3),
+      Subject.Group(3),
       Access.Own,
     ),
     Access.Edit,

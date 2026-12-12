@@ -4,10 +4,10 @@ package model
 import io.circe.Codec
 
 /**
-  * Someone who manages an account: a principal holding a grant over it
+  * Someone who manages an account: a subject holding a grant over it
   * ([[Resource.user]]), and how far.
   *
-  * @param holder
+  * @param subject
   *   The user, group or system holding the grant, with its name.
   *
   * @param access
@@ -15,7 +15,8 @@ import io.circe.Codec
   *   rename it, set its password, suspend it and answer its invitations, and
   *   [[Access.Own]] to delete it, release it and choose who manages it.
   */
-final case class Manager(holder: Holder, access: Access) derives Codec.AsObject
+final case class Manager(subject: NamedSubject, access: Access)
+  derives Codec.AsObject
 
 /**
   * A password someone other than its user set for their account, which its user
@@ -92,7 +93,7 @@ final case class NewAccount
   derives Codec.AsObject
 
 /**
-  * A request to create accounts that the signed-in user, or a principal they
+  * A request to create accounts that the signed-in user, or a subject they
   * name, manages.
   *
   * @param accounts
@@ -103,14 +104,14 @@ final case class NewAccount
   *   be able to change.
   *
   * @param owner
-  *   The principal to hold [[Access.Own]] over each account, which the
-  *   signed-in user must be able to address, or `None` for the signed-in user.
+  *   The subject to hold [[Access.Own]] over each account, which the signed-in
+  *   user must be able to address, or `None` for the signed-in user.
   */
 final case class AccountCreation
   (
     accounts: List[NewAccount],
     group: Long,
-    owner: Option[Principal] = None,
+    owner: Option[Subject] = None,
   )
   derives Codec.AsObject
 

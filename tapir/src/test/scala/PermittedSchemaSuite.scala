@@ -1,7 +1,7 @@
 package com.alecdorrington.hecate
 package tapir
 
-import com.alecdorrington.hecate.model.{Gated, Grant, Permitted, Principal}
+import com.alecdorrington.hecate.model.{Gated, Grant, Permitted, Subject}
 import com.alecdorrington.hecate.tapir.Schemas.given
 import munit.FunSuite
 import sttp.tapir.{Schema, SchemaType}
@@ -17,13 +17,13 @@ class PermittedSchemaSuite extends FunSuite:
     case product: SchemaType.SProduct[?] => product.fields.map(_.name.name)
     case _                               => Nil
 
-  test("a permitted value, a principal and a gated part name their fields"):
+  test("a permitted value, a subject and a gated part name their fields"):
     assertEquals(
       fields(summon[Schema[Permitted[Grant]]]),
       List("value", "access"),
     )
     assertEquals(
-      fields(summon[Schema[Principal]]),
+      fields(summon[Schema[Subject]]),
       List("kind", "id"),
     )
     assertEquals(

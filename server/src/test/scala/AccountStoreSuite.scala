@@ -5,9 +5,7 @@ import Fixtures.{enrol, grant, register}
 import TestDb.tables.profile.api.*
 import cats.effect.IO
 import cats.syntax.all.*
-import com.alecdorrington.hecate.model.{
-  Access, GroupDetails, Principal, Resource,
-}
+import com.alecdorrington.hecate.model.{Access, GroupDetails, Resource, Subject}
 import munit.CatsEffectSuite
 
 class AccountStoreSuite extends CatsEffectSuite:
@@ -15,9 +13,9 @@ class AccountStoreSuite extends CatsEffectSuite:
   import AccountStoreSuite.*
 
   test("deleting an account removes the user and everything that is theirs"):
-    var cascaded = List.empty[Principal]
-    val cascade: GrantStore => Seq[Principal] => DBIO[Unit] =
-      _ => principals => DBIO.unit.map(_ => cascaded = cascaded ++ principals)
+    var cascaded                                          = List.empty[Subject]
+    val cascade: GrantStore => Seq[Subject] => DBIO[Unit] =
+      _ => subjects => DBIO.unit.map(_ => cascaded = cascaded ++ subjects)
     withAccounts("delete", cascade): (users, groups, grants, accounts, db) =>
       for
         alice <- register(users, "alice")
@@ -32,28 +30,28 @@ class AccountStoreSuite extends CatsEffectSuite:
         // A co-owner may delete their account, as the other owner remains.
         _ <- grant(grants, db)(
           document,
-          Principal.Person(alice.id),
+          Subject.User(alice.id),
           Access.Own,
         )
         _ <- grant(grants, db)(
           document,
-          Principal.Group(hers.id),
+          Subject.Group(hers.id),
           Access.View,
         )
         _ <- grant(grants, db)(
           document,
-          Principal.Person(bob.id),
+          Subject.User(bob.id),
           Access.Own,
         )
         // Something nobody owns, which the account may only edit.
         _ <- grant(grants, db)(
           unowned,
-          Principal.Person(alice.id),
+          Subject.User(alice.id),
           Access.Edit,
         )
         _ <- grant(grants, db)(
           unowned,
-          Principal.Person(bob.id),
+          Subject.User(bob.id),
           Access.View,
         )
         _        <- accounts.delete(alice.id)
@@ -77,18 +75,18 @@ class AccountStoreSuite extends CatsEffectSuite:
         )
         assertEquals(invited, List.empty)
         assertEquals(
-          left.map(_.principal),
-          List(Principal.Person(bob.id)),
+          left.map(_.subject),
+          List(Subject.User(bob.id)),
         )
         assertEquals(
-          viewed.map(_.principal),
-          List(Principal.Person(bob.id)),
+          viewed.map(_.subject),
+          List(Subject.User(bob.id)),
         )
         assertEquals(
           cascaded.toSet,
           Set(
-            Principal.Group(hers.id),
-            Principal.Person(alice.id),
+            Subject.Group(hers.id),
+            Subject.User(alice.id),
           ),
         )
 
@@ -100,7 +98,7 @@ class AccountStoreSuite extends CatsEffectSuite:
         _     <- users.openSession("alice-token", alice.id, soon)
         _     <- grant(grants, db)(
           document,
-          Principal.Person(alice.id),
+          Subject.User(alice.id),
           Access.Own,
         )
         refused <- accounts.delete(alice.id).attempt
@@ -120,8 +118,8 @@ class AccountStoreSuite extends CatsEffectSuite:
         assertEquals(session, Some(alice))
         assertEquals(view.map(_.group), List(hers))
         assertEquals(
-          left.map(_.principal),
-          List(Principal.Person(alice.id)),
+          left.map(_.subject),
+          List(Subject.User(alice.id)),
         )
 
   test(
@@ -130,16 +128,14 @@ class AccountStoreSuite extends CatsEffectSuite:
     // The host deletes the draft with its owner; the report outlives her.
     val draft  = Resource("document", 1)
     val report = Resource("document", 2)
-    val cascade: GrantStore => Seq[Principal] => DBIO[Unit] =
+    val cascade: GrantStore => Seq[Subject] => DBIO[Unit] =
       grants => _ => grants.revokeOver(draft)
     withAccounts("cascaded", cascade): (users, _, grants, accounts, db) =>
       for
         alice <- register(users, "alice")
-        _     <- List(draft, report).traverse(grant(grants, db)(
-          _,
-          Principal.Person(alice.id),
-          Access.Own,
-        ))
+        _     <- List(draft, report).traverse(
+          grant(grants, db)(_, Subject.User(alice.id), Access.Own),
+        )
         refused <- accounts.delete(alice.id).attempt
         kept    <- grants.over(draft)
         _       <- db.run(grants.revokeOver(report))
@@ -149,8 +145,8 @@ class AccountStoreSuite extends CatsEffectSuite:
         assert(refused.isLeft, refused)
         // A refusal rolls back what the cascade did, too.
         assertEquals(
-          kept.map(_.principal),
-          List(Principal.Person(alice.id)),
+          kept.map(_.subject),
+          List(Subject.User(alice.id)),
         )
         assertEquals(gone, None)
 
@@ -165,7 +161,7 @@ object AccountStoreSuite:
   private def withAccounts
     (
       name: String,
-      cascade: GrantStore => Seq[Principal] => DBIO[Unit] = _ => _ => DBIO.unit,
+      cascade: GrantStore => Seq[Subject] => DBIO[Unit] = _ => _ => DBIO.unit,
     )
     (
       check: (

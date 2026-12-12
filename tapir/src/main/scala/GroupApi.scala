@@ -3,7 +3,7 @@ package tapir
 
 import com.alecdorrington.hecate.model.{
   Group, GroupDetails, GroupInvitation, GroupRename, Invitation, Invitee,
-  InviteResult, JoinableGroup, ManagedGroup, Membership, Principal,
+  InviteResult, JoinableGroup, ManagedGroup, Membership, Subject,
 }
 import com.alecdorrington.hecate.tapir.Schemas.given
 import sttp.tapir.*
@@ -34,14 +34,14 @@ object GroupApi:
     .out(jsonBody[List[ManagedGroup]])
 
   /**
-    * An endpoint that lists the principals the signed-in user acts as:
+    * An endpoint that lists the subjects the signed-in user acts as:
     * themselves, every group they belong to, and the system if they act for it.
     */
-  val principals: AuthApi.Secured[Unit, List[Principal]] = AuthApi
+  val subjects: AuthApi.Secured[Unit, List[Subject]] = AuthApi
     .secured
     .get
-    .in("api" / "principals")
-    .out(jsonBody[List[Principal]])
+    .in("api" / "subjects")
+    .out(jsonBody[List[Subject]])
 
   /**
     * An endpoint that lists the groups the signed-in user is a member of, each

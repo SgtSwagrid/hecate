@@ -8,7 +8,7 @@ import TestDb.tables.profile.api.*
 import cats.effect.IO
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
-  Access, GroupDetails, Holder, Principal, Resource,
+  Access, GroupDetails, NamedSubject, Resource, Subject,
 }
 import munit.CatsEffectSuite
 
@@ -97,8 +97,8 @@ class GroupStoreSuite extends CatsEffectSuite:
         val groups    = GroupStore(
           TestDb.tables,
           db,
-          principals =>
-            val ids = principals.collect { case Principal.Group(id) => id }
+          subjects =>
+            val ids = subjects.collect { case Subject.Group(id) => id }
             // The groups must still exist while the cascade runs.
             TestDb
               .tables
@@ -133,12 +133,12 @@ class GroupStoreSuite extends CatsEffectSuite:
           _    <- groups.invite(owner.id, dept.id, "invited")
           _    <- grant(grants, db)(
             document,
-            Principal.Group(dept.id),
+            Subject.Group(dept.id),
             Access.View,
           )
           _ <- grant(grants, db)(
             document,
-            Principal.Group(keep.id),
+            Subject.Group(keep.id),
             Access.View,
           )
           _       <- groups.delete(owner.id, dept.id)
@@ -168,8 +168,8 @@ class GroupStoreSuite extends CatsEffectSuite:
           assertEquals(none, List.empty)
           assertEquals(pending, List.empty)
           assertEquals(
-            left.map(_.principal),
-            List(Principal.Group(keep.id)),
+            left.map(_.subject),
+            List(Subject.Group(keep.id)),
           )
           // The cascade sees the group before it is deleted.
           assertEquals(cascaded, List(dept.id))
@@ -282,14 +282,14 @@ class GroupStoreSuite extends CatsEffectSuite:
         team   <- groups.create(owner.id, GroupDetails("Retail"))
         _      <- enrol(groups, owner, team.id, alice)
         _      <- enrol(groups, owner, team.id, bob)
-        before <- groups.mayAddress(owner.id, Principal.Person(bob.id))
+        before <- groups.mayAddress(owner.id, Subject.User(bob.id))
         _      <- groups.leave(bob.id, team.id)
         // Leaving a group one is not in changes nothing.
         _       <- groups.leave(other.id, team.id)
         joined  <- groups.memberships(bob.id)
         reached <- groups.enclosing(bob.id)
         seen    <- groups.memberships(alice.id)
-        after   <- groups.mayAddress(owner.id, Principal.Person(bob.id))
+        after   <- groups.mayAddress(owner.id, Subject.User(bob.id))
         _       <- groups.invite(owner.id, team.id, "bob")
         view    <- groups.managed(owner.id).map(_.head)
       yield
@@ -437,8 +437,8 @@ class GroupStoreSuite extends CatsEffectSuite:
         assertEquals(seen.map(_.group.id), List(team.id))
         assertEquals(
           seen.map(_.owners),
-          List(List(Holder(
-            Principal.Person(owner.id),
+          List(List(NamedSubject(
+            Subject.User(owner.id),
             Some(owner.username),
           ))),
         )
@@ -472,41 +472,39 @@ class GroupStoreSuite extends CatsEffectSuite:
         _      <- groups.join(owner.id, team.id)
         listed <- groups.addressable(owner.id)
         candidates = List(
-          Principal.Person(owner.id),
-          Principal.Person(member.id),
-          Principal.Person(invited.id),
-          Principal.Person(stranger.id),
-          Principal.Group(dept.id),
-          Principal.Group(team.id),
-          Principal.Group(theirs.id),
+          Subject.User(owner.id),
+          Subject.User(member.id),
+          Subject.User(invited.id),
+          Subject.User(stranger.id),
+          Subject.Group(dept.id),
+          Subject.Group(team.id),
+          Subject.Group(theirs.id),
         )
         answers <- candidates.traverse(groups.mayAddress(owner.id, _))
       yield
         assertEquals(
           listed,
           List(
-            Principal.Person(owner.id),
-            Principal.Group(dept.id),
-            Principal.Group(team.id),
-            Principal.Person(member.id),
+            Subject.User(owner.id),
+            Subject.Group(dept.id),
+            Subject.Group(team.id),
+            Subject.User(member.id),
           ),
         )
         // Whether a user may address someone agrees with the list.
         assertEquals(
           candidates.zip(answers).toMap,
           Map(
-            Principal.Person(owner.id)    -> true,
-            Principal.Person(member.id)   -> true,
-            Principal.Person(invited.id)  -> false,
-            Principal.Person(stranger.id) -> false,
-            Principal.Group(dept.id)      -> true,
-            Principal.Group(team.id)      -> true,
-            Principal.Group(theirs.id)    -> false,
+            Subject.User(owner.id)    -> true,
+            Subject.User(member.id)   -> true,
+            Subject.User(invited.id)  -> false,
+            Subject.User(stranger.id) -> false,
+            Subject.Group(dept.id)    -> true,
+            Subject.Group(team.id)    -> true,
+            Subject.Group(theirs.id)  -> false,
           ),
         )
         assertEquals(
           candidates.filter(listed.contains),
-          candidates
-            .zip(answers)
-            .collect { case (principal, true) => principal },
+          candidates.zip(answers).collect { case (subject, true) => subject },
         )

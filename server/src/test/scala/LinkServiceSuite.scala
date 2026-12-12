@@ -5,8 +5,8 @@ import Fixtures.{cheap, grant}
 import TestDb.tables.profile.api.*
 import cats.effect.IO
 import com.alecdorrington.hecate.model.{
-  Access, AuthRefusal, GroupDetails, InviteCode, LinkTarget, Principal,
-  Resource, User,
+  Access, AuthRefusal, GroupDetails, InviteCode, LinkTarget, Resource, Subject,
+  User,
 }
 import java.util.Locale
 import munit.CatsEffectSuite
@@ -136,7 +136,7 @@ class LinkServiceSuite extends CatsEffectSuite:
         editor <- world.signUp("editor")
         _      <- grant(world.grants, world.db)(
           book,
-          Principal.Person(editor.id),
+          Subject.User(editor.id),
           Access.Edit,
         )
         code    <- world.share(owner, Access.View)

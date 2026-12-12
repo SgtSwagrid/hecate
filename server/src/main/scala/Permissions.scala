@@ -7,7 +7,7 @@ import slick.dbio.DBIO
 
 /**
   * A resolver of the stored access users hold, joining the grants over a
-  * resource with the principals each user acts as: themselves, the groups they
+  * resource with the subjects each user acts as: themselves, the groups they
   * belong to, and the system if the host names them as acting for it. Access
   * the host derives from its own data is not considered here.
   *
@@ -16,7 +16,7 @@ import slick.dbio.DBIO
   * they hold no access over it here, and are never among its holders.
   *
   * @param groups
-  *   The store of groups, which decides the principals each user acts as.
+  *   The store of groups, which decides the subjects each user acts as.
   *
   * @param grants
   *   The store of grants.
@@ -44,7 +44,7 @@ final class Permissions(groups: GroupStore, grants: GrantStore):
     (user: Long, resource: Resource)
     : DBIO[Option[Access]] =
     if Permissions.ownAccount(user, resource) then DBIO.successful(None)
-    else groups.principalsAt(user).flatMap(grants.accessOf(_, resource))
+    else groups.subjectsAt(user).flatMap(grants.accessOf(_, resource))
 
   /**
     * Lists the resources of one kind over which a user holds at least the given
@@ -64,7 +64,7 @@ final class Permissions(groups: GroupStore, grants: GrantStore):
     */
   def accessible(user: Long, kind: String, least: Access): IO[Set[Long]] =
     groups
-      .principalsOf(user)
+      .subjectsOf(user)
       .flatMap(grants.accessible(_, kind, least))
       .map(ids => if kind == Resource.userKind then ids - user else ids)
 
@@ -90,7 +90,7 @@ final class Permissions(groups: GroupStore, grants: GrantStore):
     * together with what it locks.
     */
   def levelsAt(user: Long, kind: String): DBIO[Map[Long, Access]] = groups
-    .principalsAt(user)
+    .subjectsAt(user)
     .flatMap(grants.levelsAt(_, kind))
     .map(levels => if kind == Resource.userKind then levels - user else levels)
 
@@ -124,7 +124,7 @@ final class Permissions(groups: GroupStore, grants: GrantStore):
     )
     : DBIO[Set[Long]] = grants
     .granted(resource)
-    .map(_.filter(_.access.includes(least)).map(_.principal))
+    .map(_.filter(_.access.includes(least)).map(_.subject))
     .flatMap(groups.usersOf)
     .map(users =>
       if resource.kind == Resource.userKind then users - resource.id else users,
