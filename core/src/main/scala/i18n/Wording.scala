@@ -189,15 +189,12 @@ trait Wording:
   val suspended: String
 
   /**
-    * The refusal of something only an account's managers may do, such as
-    * deleting it, asked by the account's own user.
+    * The refusal of something a user may not do to their own account while
+    * someone else owns it, such as deleting it.
     */
   val accountManaged: String
 
-  /**
-    * The refusal to manage one's own account, or to grant someone access over
-    * their own account.
-    */
+  /** The refusal to act on one's own account as its manager. */
   val managingSelf: String
 
   /**
@@ -539,7 +536,7 @@ object Wording:
       "Your account is managed by someone else, who alone may do this."
 
     override val managingSelf: String =
-      "Nobody can manage their own account, or be given access over it."
+      "This is your own account: change it from your account settings."
 
     override def usernamesTaken(usernames: List[String]): String =
       val quoted = usernames.map(name => s"\"$name\"").mkString(", ")

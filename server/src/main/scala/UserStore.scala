@@ -4,7 +4,8 @@ package server
 import cats.effect.IO
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
-  AuthRefusal, EmailStatus, Gated, PasswordSet, User,
+  AuthRefusal, EmailStatus, Gated, Grant, PasswordSet, Resource, Role, Subject,
+  User,
 }
 import java.sql.SQLException
 import scala.util.{Failure, Success}
@@ -29,7 +30,8 @@ final class UserStore(tables: AuthTables, db: Transactor):
   import tables.profile.api.*
 
   /**
-    * Stores a new user. The username's key column is unique, so the insert
+    * Stores a new user, the owner of their own account ([[Role.Owner]] over
+    * [[Resource.user]]). The username's key column is unique, so the insert
     * alone decides whether the name is free in any case; a check first would
     * race.
     *
@@ -48,15 +50,25 @@ final class UserStore(tables: AuthTables, db: Transactor):
         UserRow(0, username, Some(passwordHash), None))
         .asTry
         .flatMap:
-          case Success(id) => DBIO.successful(Some(User(id, username)))
+          case Success(id) => ownAccount(id).map(_ => Some(User(id, username)))
           case Failure(error) if UserStore.violatesConstraint(error) =>
             DBIO.successful(None)
-          case Failure(error) => DBIO.failed(error),
+          case Failure(error) => DBIO.failed(error)
+        .transactionally,
     )
 
+  /** Makes a new user the owner of their own account. */
+  private def ownAccount(user: Long): DBIO[Unit] =
+    (tables.grants += GrantRow.of(Grant(
+      Resource.user(user),
+      Subject.User(user),
+      Role.Owner,
+    ))).unit
+
   /**
-    * Makes a guest, runs `arrival` and opens the guest's session, all in one
-    * transaction, so nothing is made if `arrival` fails.
+    * Makes a guest, the owner of their own account, runs `arrival` and opens
+    * the guest's session, all in one transaction, so nothing is made if
+    * `arrival` fails.
     *
     * The username is the name if free, or else the name with the lowest free
     * number (`Sam 2`, `Sam 3`, ...). Guests of one name made at once may race
@@ -100,6 +112,7 @@ final class UserStore(tables: AuthTables, db: Transactor):
       username = UserStore.numbered(name, taken.toSet)
       id <- tables.users.returning(tables.users.map(_.id)) +=
         UserRow(0, username, None, None)
+      _ <- ownAccount(id)
       guest = User(id, username, guest = true)
       arrived <- arrival(guest)
       _       <- tables.sessions += SessionRow(Digest.of(token), id, expiresAt)

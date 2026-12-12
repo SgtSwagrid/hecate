@@ -6,7 +6,7 @@ import cats.effect.IO
 import cats.syntax.all.*
 import com.alecdorrington.hecate.api.Protocol
 import com.alecdorrington.hecate.model.{
-  AuthRefusal, Credentials, PasswordChange, Subject, User,
+  AuthRefusal, Credentials, PasswordChange, Resource, Role, Subject, User,
 }
 import munit.CatsEffectSuite
 import slick.dbio.DBIO
@@ -57,6 +57,25 @@ class GuestSuite extends CatsEffectSuite:
             ),
           ),
         )
+
+  test("a guest owns their own account, claimed or not"):
+    guests(): world =>
+      for
+        made <- world.arrive("Reader")
+        held <- world.grants.over(Resource.user(made._1.id))
+        _    <- world
+          .auth
+          .claim(
+            made._1,
+            Credentials("Reader", "hunter2222"),
+          )
+        claimed <- world.grants.over(Resource.user(made._1.id))
+      yield
+        assertEquals(
+          held.map(grant => grant.subject -> grant.role),
+          List(Subject.User(made._1.id) -> Role.Owner),
+        )
+        assertEquals(claimed, held)
 
   test("nothing is made where what the guest came for refuses"):
     guests(): world =>
@@ -206,6 +225,7 @@ object GuestSuite:
     (
       val users: UserStore,
       val auth: AuthService,
+      val grants: GrantStore,
     ):
 
     def arrive(name: String): IO[(User, SessionCookie)] = auth
@@ -229,8 +249,9 @@ object GuestSuite:
         (_: Seq[Subject]) => DBIO.unit,
       )
       check(World(
-        users,
-        AuthService(
+        grants = grants,
+        users = users,
+        auth = AuthService(
           users,
           cheap.copy(guests = true),
           accounts = Some(accounts),

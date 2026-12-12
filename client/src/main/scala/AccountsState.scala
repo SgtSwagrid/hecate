@@ -188,17 +188,6 @@ final class AccountsState
   )(_ => ())
 
   /**
-    * Releases an account, so that its user alone manages it again.
-    *
-    * @param account
-    *   The identifier of the account's user.
-    */
-  def release(account: Long): Unit = perform(
-    Some(account),
-    Fetch.post(s"/api/accounts/$account/release"),
-  )(_ => ())
-
-  /**
     * Deletes an account and everything that belongs to it.
     *
     * @param account
