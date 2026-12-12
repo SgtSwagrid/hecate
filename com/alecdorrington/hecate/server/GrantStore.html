@@ -1,4 +1,4 @@
-<!DOCTYPE html><html data-pathToRoot="../../../../" data-rawLocation="com/alecdorrington/hecate/server/GrantStore" data-dynamicSideMenu="false"><head><meta charset="utf-8"></meta><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"></meta><title>GrantStore</title><link rel="shortcut icon" type="image/x-icon" href="../../../../favicon.ico"></link><script type="text/javascript" src="../../../../scripts/theme.js"></script><script type="text/javascript" src="../../../../scripts/searchData.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/scastieConfiguration.js" defer="true"></script><link rel="stylesheet" href="../../../../styles/theme/bundle.css"></link><link rel="stylesheet" href="../../../../styles/theme/components/bundle.css"></link><link rel="stylesheet" href="../../../../styles/theme/components/button/bundle.css"></link><link rel="stylesheet" href="../../../../styles/theme/layout/bundle.css"></link><link rel="stylesheet" href="../../../../styles/dotty-icons.css"></link><link rel="stylesheet" href="../../../../styles/filter-bar.css"></link><link rel="stylesheet" href="../../../../styles/searchbar.css"></link><link rel="stylesheet" href="../../../../styles/social-links.css"></link><link rel="stylesheet" href="../../../../styles/versions-dropdown.css"></link><link rel="stylesheet" href="../../../../styles/content-contributors.css"></link><script type="text/javascript" src="../../../../hljs/highlight.pack.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/hljs-scala3.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/ux.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/common/component.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/common/utils.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/components/FilterBar.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/components/DocumentableList.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/components/Input.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/components/FilterGroup.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/components/Filter.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/scaladoc-scalajs.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/contributors.js" defer="true"></script><script type="text/javascript" src="https://d3js.org/d3.v6.min.js" defer="true"></script><script type="text/javascript" src="https://cdn.jsdelivr.net/npm/graphlib-dot@0.6.2/dist/graphlib-dot.min.js" defer="true"></script><script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/dagre-d3/0.6.1/dagre-d3.min.js" defer="true"></script><script type="text/javascript" src="https://scastie.scala-lang.org/embedded.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/data.js" defer="true"></script><script>var pathToRoot = "../../../../";</script></head><body><div id=""><div id="header" class="body-small"><div class="header-container-left"><a href="../../../../" class="logo-container"><span class="project-name h300">Hecate</span></a><span onclick="dropdownHandler(event)" class="text-button with-arrow" id="dropdown-trigger"><a></a></span><div id="version-dropdown" class="dropdown-menu"></div></div><div class="header-container-right"><button id="search-toggle" class="icon-button"></button><span id="theme-toggle" class="icon-button"></span><span id="mobile-menu-toggle" class="icon-button hamburger"></span></div></div><div id="mobile-menu"><div class="mobile-menu-header body-small"><span class="mobile-menu-logo"><span class="project-name h300">Hecate</span></span><button id="mobile-menu-close" class="icon-button close"></button></div><div class="mobile-menu-container body-medium"><input id="mobile-scaladoc-searchbar-input" class="scaladoc-searchbar-input" type="search" placeholder="Find anything"></input><span id="mobile-theme-toggle" class="mobile-menu-item mode"></span></div></div><span id="mobile-sidebar-toggle" class="floating-button"></span><div id="leftColumn" class="body-small"><div class="switcher-container"><a id="api-nav-button" class="switcher h100 selected" href="../../../../index.html">API</a></div><nav id="api-nav" class="side-menu"><div class="ni n0 expanded"><span class="nh h100 expanded cs"><button class="ar icon-button expanded"></button><a href="../../hecate.html"><span class="micon pa"></span><span>com.alecdorrington.hecate</span></a></span><div class="ni n1"><span class="nh "><button class="ar icon-button "></button><a href="../api.html"><span class="micon pa"></span><span>api</span></a></span><div class="ni n2 "><span class="nh "><a href="../api/Protocol$.html"><span class="micon ob"></span><span>Protocol</span></a></span></div></div><div class="ni n1"><span class="nh "><button class="ar icon-button "></button><a href="../i18n.html"><span class="micon pa"></span><span>i18n</span></a></span><div class="ni n2 "><span class="nh "><a href="../i18n/Wording.html"><span class="micon tr"></span><span>Wording</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../i18n/Wording$.html"><span class="micon ob"></span><span>Wording</span></a></span></div></div><div class="ni n1"><span class="nh "><button class="ar icon-button "></button><a href="../model.html"><span class="micon pa"></span><span>model</span></a></span><div class="ni n2 "><span class="nh "><a href="../model/Access$.html"><span class="micon ob"></span><span>Access</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Access.html"><span class="micon en"></span><span>Access</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/AccountCreation.html"><span class="micon cl"></span><span>AccountCreation</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../model/AuthRefusal.html"><span class="micon en"></span><span>AuthRefusal</span></a></span><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$PasswordTooShort.html"><span class="micon cl"></span><span>PasswordTooShort</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$TooLong.html"><span class="micon cl"></span><span>TooLong</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$UserMissing.html"><span class="micon cl"></span><span>UserMissing</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$SoleOwner.html"><span class="micon cl"></span><span>SoleOwner</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$ResourceMissing.html"><span class="micon cl"></span><span>ResourceMissing</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$NotOwner.html"><span class="micon cl"></span><span>NotOwner</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$LastOwner.html"><span class="micon cl"></span><span>LastOwner</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$UsernamesTaken.html"><span class="micon cl"></span><span>UsernamesTaken</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$TooManyAccounts.html"><span class="micon cl"></span><span>TooManyAccounts</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$AccountsCreatedRecently.html"><span class="micon cl"></span><span>AccountsCreatedRecently</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="../model/AuthRules.html"><span class="micon cl"></span><span>AuthRules</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Caller.html"><span class="micon cl"></span><span>Caller</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/CreatedAccount.html"><span class="micon cl"></span><span>CreatedAccount</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Credentials.html"><span class="micon cl"></span><span>Credentials</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/EmailChange.html"><span class="micon cl"></span><span>EmailChange</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/EmailConfirmation.html"><span class="micon cl"></span><span>EmailConfirmation</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/EmailStatus.html"><span class="micon cl"></span><span>EmailStatus</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Gated$.html"><span class="micon ob"></span><span>Gated</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../model/Gated.html"><span class="micon en"></span><span>Gated</span></a></span><div class="ni n3 "><span class="nh "><a href="../model/Gated$$Shown.html"><span class="micon cl"></span><span>Shown</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="../model/Grant.html"><span class="micon cl"></span><span>Grant</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Group.html"><span class="micon cl"></span><span>Group</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/GroupDetails.html"><span class="micon cl"></span><span>GroupDetails</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Guest.html"><span class="micon cl"></span><span>Guest</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Holder.html"><span class="micon cl"></span><span>Holder</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Invitation.html"><span class="micon cl"></span><span>Invitation</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/InviteCode$.html"><span class="micon ob"></span><span>InviteCode</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/InviteLink.html"><span class="micon cl"></span><span>InviteLink</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Invitee.html"><span class="micon cl"></span><span>Invitee</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/JoinableGroup.html"><span class="micon cl"></span><span>JoinableGroup</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/LinkPreview.html"><span class="micon cl"></span><span>LinkPreview</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/LinkTarget$.html"><span class="micon ob"></span><span>LinkTarget</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../model/LinkTarget.html"><span class="micon en"></span><span>LinkTarget</span></a></span><div class="ni n3 "><span class="nh "><a href="../model/LinkTarget$$Joining.html"><span class="micon cl"></span><span>Joining</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/LinkTarget$$Sharing.html"><span class="micon cl"></span><span>Sharing</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="../model/ManagedAccount.html"><span class="micon cl"></span><span>ManagedAccount</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/ManagedGroup.html"><span class="micon cl"></span><span>ManagedGroup</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Manager.html"><span class="micon cl"></span><span>Manager</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Membership.html"><span class="micon cl"></span><span>Membership</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/NewAccount.html"><span class="micon cl"></span><span>NewAccount</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordChange.html"><span class="micon cl"></span><span>PasswordChange</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordCheck.html"><span class="micon cl"></span><span>PasswordCheck</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordReplacement.html"><span class="micon cl"></span><span>PasswordReplacement</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordReset.html"><span class="micon cl"></span><span>PasswordReset</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordResetRequest.html"><span class="micon cl"></span><span>PasswordResetRequest</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordSet.html"><span class="micon cl"></span><span>PasswordSet</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordSetting.html"><span class="micon cl"></span><span>PasswordSetting</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Permitted.html"><span class="micon cl"></span><span>Permitted</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Principal$.html"><span class="micon ob"></span><span>Principal</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../model/Principal.html"><span class="micon en"></span><span>Principal</span></a></span><div class="ni n3 "><span class="nh "><a href="../model/Principal$$Person.html"><span class="micon cl"></span><span>Person</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/Principal$$Group.html"><span class="micon cl"></span><span>Group</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="../model/Recovery.html"><span class="micon cl"></span><span>Recovery</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/RecoveryCodes.html"><span class="micon cl"></span><span>RecoveryCodes</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Resource.html"><span class="micon cl"></span><span>Resource</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Resource$.html"><span class="micon ob"></span><span>Resource</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/User.html"><span class="micon cl"></span><span>User</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/UsernameChange.html"><span class="micon cl"></span><span>UsernameChange</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Welcome.html"><span class="micon cl"></span><span>Welcome</span></a></span></div></div><div class="ni n1 expanded"><span class="nh h100 expanded cs"><button class="ar icon-button expanded"></button><a href="../server.html"><span class="micon pa"></span><span>server</span></a></span><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="tapir.html"><span class="micon pa"></span><span>tapir</span></a></span><div class="ni n3 "><span class="nh "><a href="tapir/AccountEndpoints.html"><span class="micon cl"></span><span>AccountEndpoints</span></a></span></div><div class="ni n3 "><span class="nh "><a href="tapir/AuthEndpoints.html"><span class="micon cl"></span><span>AuthEndpoints</span></a></span></div><div class="ni n3 "><span class="nh "><a href="tapir/AuthEndpoints$.html"><span class="micon ob"></span><span>AuthEndpoints</span></a></span></div><div class="ni n3 "><span class="nh "><a href="tapir/GroupEndpoints.html"><span class="micon cl"></span><span>GroupEndpoints</span></a></span></div><div class="ni n3 "><span class="nh "><a href="tapir/LinkEndpoints.html"><span class="micon cl"></span><span>LinkEndpoints</span></a></span></div><div class="ni n3 "><span class="nh "><a href="tapir/SharingEndpoints.html"><span class="micon cl"></span><span>SharingEndpoints</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="AccountService$.html"><span class="micon ob"></span><span>AccountService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AccountService.html"><span class="micon cl"></span><span>AccountService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AccountStore.html"><span class="micon cl"></span><span>AccountStore</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="Affected.html"><span class="micon en"></span><span>Affected</span></a></span><div class="ni n3 "><span class="nh "><a href="Affected$$Groups.html"><span class="micon cl"></span><span>Groups</span></a></span></div><div class="ni n3 "><span class="nh "><a href="Affected$$Invited.html"><span class="micon cl"></span><span>Invited</span></a></span></div><div class="ni n3 "><span class="nh "><a href="Affected$$Grants.html"><span class="micon cl"></span><span>Grants</span></a></span></div><div class="ni n3 "><span class="nh "><a href="Affected$$Account.html"><span class="micon cl"></span><span>Account</span></a></span></div><div class="ni n3 "><span class="nh "><a href="Affected$$Accounts.html"><span class="micon cl"></span><span>Accounts</span></a></span></div><div class="ni n3 "><span class="nh "><a href="Affected$$PasswordSet.html"><span class="micon cl"></span><span>PasswordSet</span></a></span></div></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="Audience.html"><span class="micon en"></span><span>Audience</span></a></span><div class="ni n3 "><span class="nh "><a href="Audience$$People.html"><span class="micon cl"></span><span>People</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="AuthPolicy.html"><span class="micon cl"></span><span>AuthPolicy</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AuthPolicy$.html"><span class="micon ob"></span><span>AuthPolicy</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AuthProblem.html"><span class="micon cl"></span><span>AuthProblem</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AuthService$.html"><span class="micon ob"></span><span>AuthService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AuthService.html"><span class="micon cl"></span><span>AuthService</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="AuthTables.html"><span class="micon cl"></span><span>AuthTables</span></a></span><div class="ni n3 "><span class="nh "><a href="AuthTables$EmailLinks.html"><span class="micon cl"></span><span>EmailLinks</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Grants.html"><span class="micon cl"></span><span>Grants</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Groups.html"><span class="micon cl"></span><span>Groups</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Invitations.html"><span class="micon cl"></span><span>Invitations</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$InviteLinks.html"><span class="micon cl"></span><span>InviteLinks</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Members.html"><span class="micon cl"></span><span>Members</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$PasswordsSet.html"><span class="micon cl"></span><span>PasswordsSet</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$RecoveryCodes.html"><span class="micon cl"></span><span>RecoveryCodes</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Requests.html"><span class="micon cl"></span><span>Requests</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$SentMails.html"><span class="micon cl"></span><span>SentMails</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Sessions.html"><span class="micon cl"></span><span>Sessions</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Suspensions.html"><span class="micon cl"></span><span>Suspensions</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Users.html"><span class="micon cl"></span><span>Users</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="EmailAddress$.html"><span class="micon ob"></span><span>EmailAddress</span></a></span></div><div class="ni n2 "><span class="nh "><a href="EmailLinkRow.html"><span class="micon cl"></span><span>EmailLinkRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="EmailPurpose.html"><span class="micon en"></span><span>EmailPurpose</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GrantRow.html"><span class="micon cl"></span><span>GrantRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GrantRow$.html"><span class="micon ob"></span><span>GrantRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GrantStore$.html"><span class="micon ob"></span><span>GrantStore</span></a></span></div><div class="ni n2 expanded"><span class="nh h100 selected"><a href="#"><span class="micon cl"></span><span>GrantStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GroupRow.html"><span class="micon cl"></span><span>GroupRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GroupService.html"><span class="micon cl"></span><span>GroupService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GroupStore$.html"><span class="micon ob"></span><span>GroupStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GroupStore.html"><span class="micon cl"></span><span>GroupStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="InvitationRow.html"><span class="micon cl"></span><span>InvitationRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="InviteLinkRow$.html"><span class="micon ob"></span><span>InviteLinkRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="InviteLinkRow.html"><span class="micon cl"></span><span>InviteLinkRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="LinkService$.html"><span class="micon ob"></span><span>LinkService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="LinkService.html"><span class="micon cl"></span><span>LinkService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="LinkStore.html"><span class="micon cl"></span><span>LinkStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="LinkStore$.html"><span class="micon ob"></span><span>LinkStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Mail.html"><span class="micon cl"></span><span>Mail</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Mailer.html"><span class="micon tr"></span><span>Mailer</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Mailer$.html"><span class="micon ob"></span><span>Mailer</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Mailing.html"><span class="micon cl"></span><span>Mailing</span></a></span></div><div class="ni n2 "><span class="nh "><a href="MemberRow.html"><span class="micon cl"></span><span>MemberRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Offer.html"><span class="micon cl"></span><span>Offer</span></a></span></div><div class="ni n2 "><span class="nh "><a href="PasswordSetRow.html"><span class="micon cl"></span><span>PasswordSetRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Passwords$.html"><span class="micon ob"></span><span>Passwords</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Permissions.html"><span class="micon cl"></span><span>Permissions</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Permissions$.html"><span class="micon ob"></span><span>Permissions</span></a></span></div><div class="ni n2 "><span class="nh "><a href="RecoveryCode$.html"><span class="micon ob"></span><span>RecoveryCode</span></a></span></div><div class="ni n2 "><span class="nh "><a href="RecoveryCodeRow.html"><span class="micon cl"></span><span>RecoveryCodeRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="RequestRow.html"><span class="micon cl"></span><span>RequestRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SentMailRow.html"><span class="micon cl"></span><span>SentMailRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SessionCookie.html"><span class="micon cl"></span><span>SessionCookie</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SessionCookie$.html"><span class="micon ob"></span><span>SessionCookie</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SessionRow.html"><span class="micon cl"></span><span>SessionRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SharingService$.html"><span class="micon ob"></span><span>SharingService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SharingService.html"><span class="micon cl"></span><span>SharingService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SuspensionRow.html"><span class="micon cl"></span><span>SuspensionRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Transactor.html"><span class="micon tr"></span><span>Transactor</span></a></span></div><div class="ni n2 "><span class="nh "><a href="UserRow.html"><span class="micon cl"></span><span>UserRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="UserStore$.html"><span class="micon ob"></span><span>UserStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="UserStore.html"><span class="micon cl"></span><span>UserStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Username$.html"><span class="micon ob"></span><span>Username</span></a></span></div></div><div class="ni n1"><span class="nh "><button class="ar icon-button "></button><a href="../smtp.html"><span class="micon pa"></span><span>smtp</span></a></span><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpLogin.html"><span class="micon cl"></span><span>SmtpLogin</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpMailer.html"><span class="micon cl"></span><span>SmtpMailer</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpMailer$.html"><span class="micon ob"></span><span>SmtpMailer</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpSecurity.html"><span class="micon en"></span><span>SmtpSecurity</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpSecurity$.html"><span class="micon ob"></span><span>SmtpSecurity</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpSettings$.html"><span class="micon ob"></span><span>SmtpSettings</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpSettings.html"><span class="micon cl"></span><span>SmtpSettings</span></a></span></div></div><div class="ni n1"><span class="nh "><button class="ar icon-button "></button><a href="../tapir.html"><span class="micon pa"></span><span>tapir</span></a></span><div class="ni n2 "><span class="nh "><a href="../tapir/AccountApi$.html"><span class="micon ob"></span><span>AccountApi</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../tapir/AuthApi$.html"><span class="micon ob"></span><span>AuthApi</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../tapir/GroupApi$.html"><span class="micon ob"></span><span>GroupApi</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../tapir/LinkApi$.html"><span class="micon ob"></span><span>LinkApi</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../tapir/Principals$.html"><span class="micon ob"></span><span>Principals</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../tapir/Schemas$.html"><span class="micon ob"></span><span>Schemas</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../tapir/SharingApi$.html"><span class="micon ob"></span><span>SharingApi</span></a></span><div class="ni n3 "><span class="nh "><a href="../tapir/SharingApi$$Endpoints.html"><span class="micon cl"></span><span>Endpoints</span></a></span></div></div></div></div></nav></div><div id="footer" class="body-small"><div class="left-container">Generated with</div><div class="right-container"><div class="text"></div></div><div class="text-mobile"></div></div><div id="scaladoc-searchBar"></div><div id="main"><div class="breadcrumbs container"><a href="../../../../index.html">Hecate</a>/<a href="../../hecate.html">com.alecdorrington.hecate</a>/<a href="../server.html">com.alecdorrington.hecate.server</a>/<a href="GrantStore.html">GrantStore</a></div><div id="content" class="body-medium"><div><div class="cover-header">
+<!DOCTYPE html><html data-pathToRoot="../../../../" data-rawLocation="com/alecdorrington/hecate/server/GrantStore" data-dynamicSideMenu="false"><head><meta charset="utf-8"></meta><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"></meta><title>GrantStore</title><link rel="shortcut icon" type="image/x-icon" href="../../../../favicon.ico"></link><script type="text/javascript" src="../../../../scripts/theme.js"></script><script type="text/javascript" src="../../../../scripts/searchData.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/scastieConfiguration.js" defer="true"></script><link rel="stylesheet" href="../../../../styles/theme/bundle.css"></link><link rel="stylesheet" href="../../../../styles/theme/components/bundle.css"></link><link rel="stylesheet" href="../../../../styles/theme/components/button/bundle.css"></link><link rel="stylesheet" href="../../../../styles/theme/layout/bundle.css"></link><link rel="stylesheet" href="../../../../styles/dotty-icons.css"></link><link rel="stylesheet" href="../../../../styles/filter-bar.css"></link><link rel="stylesheet" href="../../../../styles/searchbar.css"></link><link rel="stylesheet" href="../../../../styles/social-links.css"></link><link rel="stylesheet" href="../../../../styles/versions-dropdown.css"></link><link rel="stylesheet" href="../../../../styles/content-contributors.css"></link><script type="text/javascript" src="../../../../hljs/highlight.pack.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/hljs-scala3.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/ux.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/common/component.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/common/utils.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/components/FilterBar.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/components/DocumentableList.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/components/Input.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/components/FilterGroup.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/components/Filter.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/scaladoc-scalajs.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/contributors.js" defer="true"></script><script type="text/javascript" src="https://d3js.org/d3.v6.min.js" defer="true"></script><script type="text/javascript" src="https://cdn.jsdelivr.net/npm/graphlib-dot@0.6.2/dist/graphlib-dot.min.js" defer="true"></script><script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/dagre-d3/0.6.1/dagre-d3.min.js" defer="true"></script><script type="text/javascript" src="https://scastie.scala-lang.org/embedded.js" defer="true"></script><script type="text/javascript" src="../../../../scripts/data.js" defer="true"></script><script>var pathToRoot = "../../../../";</script></head><body><div id=""><div id="header" class="body-small"><div class="header-container-left"><a href="../../../../" class="logo-container"><span class="project-name h300">Hecate</span></a><span onclick="dropdownHandler(event)" class="text-button with-arrow" id="dropdown-trigger"><a></a></span><div id="version-dropdown" class="dropdown-menu"></div></div><div class="header-container-right"><button id="search-toggle" class="icon-button"></button><span id="theme-toggle" class="icon-button"></span><span id="mobile-menu-toggle" class="icon-button hamburger"></span></div></div><div id="mobile-menu"><div class="mobile-menu-header body-small"><span class="mobile-menu-logo"><span class="project-name h300">Hecate</span></span><button id="mobile-menu-close" class="icon-button close"></button></div><div class="mobile-menu-container body-medium"><input id="mobile-scaladoc-searchbar-input" class="scaladoc-searchbar-input" type="search" placeholder="Find anything"></input><span id="mobile-theme-toggle" class="mobile-menu-item mode"></span></div></div><span id="mobile-sidebar-toggle" class="floating-button"></span><div id="leftColumn" class="body-small"><div class="switcher-container"><a id="api-nav-button" class="switcher h100 selected" href="../../../../index.html">API</a></div><nav id="api-nav" class="side-menu"><div class="ni n0 expanded"><span class="nh h100 expanded cs"><button class="ar icon-button expanded"></button><a href="../../hecate.html"><span class="micon pa"></span><span>com.alecdorrington.hecate</span></a></span><div class="ni n1"><span class="nh "><button class="ar icon-button "></button><a href="../api.html"><span class="micon pa"></span><span>api</span></a></span><div class="ni n2 "><span class="nh "><a href="../api/Protocol$.html"><span class="micon ob"></span><span>Protocol</span></a></span></div></div><div class="ni n1"><span class="nh "><button class="ar icon-button "></button><a href="../i18n.html"><span class="micon pa"></span><span>i18n</span></a></span><div class="ni n2 "><span class="nh "><a href="../i18n/Wording.html"><span class="micon tr"></span><span>Wording</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../i18n/Wording$.html"><span class="micon ob"></span><span>Wording</span></a></span></div></div><div class="ni n1"><span class="nh "><button class="ar icon-button "></button><a href="../model.html"><span class="micon pa"></span><span>model</span></a></span><div class="ni n2 "><span class="nh "><a href="../model/AccountCreation.html"><span class="micon cl"></span><span>AccountCreation</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../model/Action$.html"><span class="micon ob"></span><span>Action</span></a></span><div class="ni n3 "><span class="nh "><a href="../model/Action$$Named.html"><span class="micon tr"></span><span>Named</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/Action$$Names.html"><span class="micon cl"></span><span>Names</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/Action$$Names$.html"><span class="micon ob"></span><span>Names</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/Action$$Share.html"><span class="micon cl"></span><span>Share</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/Action$$ShareAll.html"><span class="micon cl"></span><span>ShareAll</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/Action$$Standard.html"><span class="micon en"></span><span>Standard</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/Action$$Standard$.html"><span class="micon ob"></span><span>Standard</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="../model/Action.html"><span class="micon tr"></span><span>Action</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../model/AuthRefusal.html"><span class="micon en"></span><span>AuthRefusal</span></a></span><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$PasswordTooShort.html"><span class="micon cl"></span><span>PasswordTooShort</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$TooLong.html"><span class="micon cl"></span><span>TooLong</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$UserMissing.html"><span class="micon cl"></span><span>UserMissing</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$SoleOwner.html"><span class="micon cl"></span><span>SoleOwner</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$ResourceMissing.html"><span class="micon cl"></span><span>ResourceMissing</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$MayNotShare.html"><span class="micon cl"></span><span>MayNotShare</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$LastOwner.html"><span class="micon cl"></span><span>LastOwner</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$UsernamesTaken.html"><span class="micon cl"></span><span>UsernamesTaken</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$TooManyAccounts.html"><span class="micon cl"></span><span>TooManyAccounts</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/AuthRefusal$$AccountsCreatedRecently.html"><span class="micon cl"></span><span>AccountsCreatedRecently</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="../model/AuthRules.html"><span class="micon cl"></span><span>AuthRules</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Caller.html"><span class="micon cl"></span><span>Caller</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/CreatedAccount.html"><span class="micon cl"></span><span>CreatedAccount</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Credentials.html"><span class="micon cl"></span><span>Credentials</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/EmailChange.html"><span class="micon cl"></span><span>EmailChange</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/EmailConfirmation.html"><span class="micon cl"></span><span>EmailConfirmation</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/EmailStatus.html"><span class="micon cl"></span><span>EmailStatus</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Gated$.html"><span class="micon ob"></span><span>Gated</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../model/Gated.html"><span class="micon en"></span><span>Gated</span></a></span><div class="ni n3 "><span class="nh "><a href="../model/Gated$$Shown.html"><span class="micon cl"></span><span>Shown</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="../model/Grant.html"><span class="micon cl"></span><span>Grant</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Group.html"><span class="micon cl"></span><span>Group</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/GroupDetails.html"><span class="micon cl"></span><span>GroupDetails</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/GroupRename.html"><span class="micon cl"></span><span>GroupRename</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Guest.html"><span class="micon cl"></span><span>Guest</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Invitation.html"><span class="micon cl"></span><span>Invitation</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/InviteCode$.html"><span class="micon ob"></span><span>InviteCode</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/InviteLink.html"><span class="micon cl"></span><span>InviteLink</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/InviteResult.html"><span class="micon cl"></span><span>InviteResult</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/InviteStatus$.html"><span class="micon ob"></span><span>InviteStatus</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/InviteStatus.html"><span class="micon en"></span><span>InviteStatus</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../model/Invitee.html"><span class="micon en"></span><span>Invitee</span></a></span><div class="ni n3 "><span class="nh "><a href="../model/Invitee$$User.html"><span class="micon cl"></span><span>User</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/Invitee$$Group.html"><span class="micon cl"></span><span>Group</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="../model/Invitee$.html"><span class="micon ob"></span><span>Invitee</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/JoinableGroup.html"><span class="micon cl"></span><span>JoinableGroup</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/LinkPreview.html"><span class="micon cl"></span><span>LinkPreview</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/LinkTarget$.html"><span class="micon ob"></span><span>LinkTarget</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../model/LinkTarget.html"><span class="micon en"></span><span>LinkTarget</span></a></span><div class="ni n3 "><span class="nh "><a href="../model/LinkTarget$$Joining.html"><span class="micon cl"></span><span>Joining</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/LinkTarget$$Sharing.html"><span class="micon cl"></span><span>Sharing</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="../model/ManagedAccount.html"><span class="micon cl"></span><span>ManagedAccount</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/ManagedGroup.html"><span class="micon cl"></span><span>ManagedGroup</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Membership.html"><span class="micon cl"></span><span>Membership</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/NamedSubject.html"><span class="micon cl"></span><span>NamedSubject</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/NewAccount.html"><span class="micon cl"></span><span>NewAccount</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Password.html"><span class="micon cl"></span><span>Password</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordChange.html"><span class="micon cl"></span><span>PasswordChange</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordReplacement.html"><span class="micon cl"></span><span>PasswordReplacement</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordReset.html"><span class="micon cl"></span><span>PasswordReset</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordResetRequest.html"><span class="micon cl"></span><span>PasswordResetRequest</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/PasswordSet.html"><span class="micon cl"></span><span>PasswordSet</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Permitted.html"><span class="micon cl"></span><span>Permitted</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Permitted$.html"><span class="micon ob"></span><span>Permitted</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Recovery.html"><span class="micon cl"></span><span>Recovery</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/RecoveryCodes.html"><span class="micon cl"></span><span>RecoveryCodes</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Resource$.html"><span class="micon ob"></span><span>Resource</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Resource.html"><span class="micon cl"></span><span>Resource</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/ResourceKind.html"><span class="micon cl"></span><span>ResourceKind</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/ResourceKind$.html"><span class="micon ob"></span><span>ResourceKind</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Role.html"><span class="micon cl"></span><span>Role</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Role$.html"><span class="micon ob"></span><span>Role</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Subject$.html"><span class="micon ob"></span><span>Subject</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../model/Subject.html"><span class="micon en"></span><span>Subject</span></a></span><div class="ni n3 "><span class="nh "><a href="../model/Subject$$User.html"><span class="micon cl"></span><span>User</span></a></span></div><div class="ni n3 "><span class="nh "><a href="../model/Subject$$Group.html"><span class="micon cl"></span><span>Group</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="../model/User.html"><span class="micon cl"></span><span>User</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/UsernameChange.html"><span class="micon cl"></span><span>UsernameChange</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../model/Welcome.html"><span class="micon cl"></span><span>Welcome</span></a></span></div></div><div class="ni n1 expanded"><span class="nh h100 expanded cs"><button class="ar icon-button expanded"></button><a href="../server.html"><span class="micon pa"></span><span>server</span></a></span><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="tapir.html"><span class="micon pa"></span><span>tapir</span></a></span><div class="ni n3 "><span class="nh "><a href="tapir/AccountEndpoints.html"><span class="micon cl"></span><span>AccountEndpoints</span></a></span></div><div class="ni n3 "><span class="nh "><a href="tapir/AuthEndpoints.html"><span class="micon cl"></span><span>AuthEndpoints</span></a></span></div><div class="ni n3 "><span class="nh "><a href="tapir/AuthEndpoints$.html"><span class="micon ob"></span><span>AuthEndpoints</span></a></span></div><div class="ni n3 "><span class="nh "><a href="tapir/GroupEndpoints.html"><span class="micon cl"></span><span>GroupEndpoints</span></a></span></div><div class="ni n3 "><span class="nh "><a href="tapir/LinkEndpoints.html"><span class="micon cl"></span><span>LinkEndpoints</span></a></span></div><div class="ni n3 "><span class="nh "><a href="tapir/SharingEndpoints.html"><span class="micon cl"></span><span>SharingEndpoints</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="AccountService$.html"><span class="micon ob"></span><span>AccountService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AccountService.html"><span class="micon cl"></span><span>AccountService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AccountStore.html"><span class="micon cl"></span><span>AccountStore</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="Affected.html"><span class="micon en"></span><span>Affected</span></a></span><div class="ni n3 "><span class="nh "><a href="Affected$$Groups.html"><span class="micon cl"></span><span>Groups</span></a></span></div><div class="ni n3 "><span class="nh "><a href="Affected$$Invited.html"><span class="micon cl"></span><span>Invited</span></a></span></div><div class="ni n3 "><span class="nh "><a href="Affected$$Grants.html"><span class="micon cl"></span><span>Grants</span></a></span></div><div class="ni n3 "><span class="nh "><a href="Affected$$Account.html"><span class="micon cl"></span><span>Account</span></a></span></div><div class="ni n3 "><span class="nh "><a href="Affected$$Accounts.html"><span class="micon cl"></span><span>Accounts</span></a></span></div><div class="ni n3 "><span class="nh "><a href="Affected$$PasswordSet.html"><span class="micon cl"></span><span>PasswordSet</span></a></span></div></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="Audience.html"><span class="micon en"></span><span>Audience</span></a></span><div class="ni n3 "><span class="nh "><a href="Audience$$People.html"><span class="micon cl"></span><span>People</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="AuthPolicy.html"><span class="micon cl"></span><span>AuthPolicy</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AuthPolicy$.html"><span class="micon ob"></span><span>AuthPolicy</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AuthProblem.html"><span class="micon cl"></span><span>AuthProblem</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AuthService$.html"><span class="micon ob"></span><span>AuthService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="AuthService.html"><span class="micon cl"></span><span>AuthService</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="AuthTables.html"><span class="micon cl"></span><span>AuthTables</span></a></span><div class="ni n3 "><span class="nh "><a href="AuthTables$EmailLinks.html"><span class="micon cl"></span><span>EmailLinks</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Grants.html"><span class="micon cl"></span><span>Grants</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Groups.html"><span class="micon cl"></span><span>Groups</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Invitations.html"><span class="micon cl"></span><span>Invitations</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$InviteLinks.html"><span class="micon cl"></span><span>InviteLinks</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Members.html"><span class="micon cl"></span><span>Members</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$PasswordsSet.html"><span class="micon cl"></span><span>PasswordsSet</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$RecoveryCodes.html"><span class="micon cl"></span><span>RecoveryCodes</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Requests.html"><span class="micon cl"></span><span>Requests</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$SentMails.html"><span class="micon cl"></span><span>SentMails</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Sessions.html"><span class="micon cl"></span><span>Sessions</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Suspensions.html"><span class="micon cl"></span><span>Suspensions</span></a></span></div><div class="ni n3 "><span class="nh "><a href="AuthTables$Users.html"><span class="micon cl"></span><span>Users</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="AuthTables$.html"><span class="micon ob"></span><span>AuthTables</span></a></span></div><div class="ni n2 "><span class="nh "><a href="EmailAddress$.html"><span class="micon ob"></span><span>EmailAddress</span></a></span></div><div class="ni n2 "><span class="nh "><a href="EmailLinkRow.html"><span class="micon cl"></span><span>EmailLinkRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="EmailPurpose.html"><span class="micon en"></span><span>EmailPurpose</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GrantRow.html"><span class="micon cl"></span><span>GrantRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GrantRow$.html"><span class="micon ob"></span><span>GrantRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GrantStore$.html"><span class="micon ob"></span><span>GrantStore</span></a></span></div><div class="ni n2 expanded"><span class="nh h100 selected"><a href="#"><span class="micon cl"></span><span>GrantStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GroupRow.html"><span class="micon cl"></span><span>GroupRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GroupService.html"><span class="micon cl"></span><span>GroupService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GroupStore$.html"><span class="micon ob"></span><span>GroupStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="GroupStore.html"><span class="micon cl"></span><span>GroupStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="InvitationRow.html"><span class="micon cl"></span><span>InvitationRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="InviteLinkRow$.html"><span class="micon ob"></span><span>InviteLinkRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="InviteLinkRow.html"><span class="micon cl"></span><span>InviteLinkRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="LinkService$.html"><span class="micon ob"></span><span>LinkService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="LinkService.html"><span class="micon cl"></span><span>LinkService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="LinkStore.html"><span class="micon cl"></span><span>LinkStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="LinkStore$.html"><span class="micon ob"></span><span>LinkStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Mail.html"><span class="micon cl"></span><span>Mail</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Mailer.html"><span class="micon tr"></span><span>Mailer</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Mailer$.html"><span class="micon ob"></span><span>Mailer</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Mailing.html"><span class="micon cl"></span><span>Mailing</span></a></span></div><div class="ni n2 "><span class="nh "><a href="MemberRow.html"><span class="micon cl"></span><span>MemberRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="MemberRow$.html"><span class="micon ob"></span><span>MemberRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Offer.html"><span class="micon cl"></span><span>Offer</span></a></span></div><div class="ni n2 "><span class="nh "><a href="PasswordSetRow.html"><span class="micon cl"></span><span>PasswordSetRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Passwords$.html"><span class="micon ob"></span><span>Passwords</span></a></span></div><div class="ni n2 "><span class="nh "><a href="RecoveryCode$.html"><span class="micon ob"></span><span>RecoveryCode</span></a></span></div><div class="ni n2 "><span class="nh "><a href="RecoveryCodeRow.html"><span class="micon cl"></span><span>RecoveryCodeRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="RequestRow.html"><span class="micon cl"></span><span>RequestRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SentMailRow.html"><span class="micon cl"></span><span>SentMailRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SessionCookie.html"><span class="micon cl"></span><span>SessionCookie</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SessionCookie$.html"><span class="micon ob"></span><span>SessionCookie</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SessionRow.html"><span class="micon cl"></span><span>SessionRow</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="SharingService$.html"><span class="micon ob"></span><span>SharingService</span></a></span><div class="ni n3 "><span class="nh "><a href="SharingService$$Access.html"><span class="micon cl"></span><span>Access</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="SharingService.html"><span class="micon cl"></span><span>SharingService</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Subjects.html"><span class="micon cl"></span><span>Subjects</span></a></span></div><div class="ni n2 "><span class="nh "><a href="SuspensionRow.html"><span class="micon cl"></span><span>SuspensionRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Transactor.html"><span class="micon tr"></span><span>Transactor</span></a></span></div><div class="ni n2 "><span class="nh "><a href="UserRow.html"><span class="micon cl"></span><span>UserRow</span></a></span></div><div class="ni n2 "><span class="nh "><a href="UserStore$.html"><span class="micon ob"></span><span>UserStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="UserStore.html"><span class="micon cl"></span><span>UserStore</span></a></span></div><div class="ni n2 "><span class="nh "><a href="Username$.html"><span class="micon ob"></span><span>Username</span></a></span></div></div><div class="ni n1"><span class="nh "><button class="ar icon-button "></button><a href="../smtp.html"><span class="micon pa"></span><span>smtp</span></a></span><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpLogin.html"><span class="micon cl"></span><span>SmtpLogin</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpMailer.html"><span class="micon cl"></span><span>SmtpMailer</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpMailer$.html"><span class="micon ob"></span><span>SmtpMailer</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpSecurity.html"><span class="micon en"></span><span>SmtpSecurity</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpSecurity$.html"><span class="micon ob"></span><span>SmtpSecurity</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpSettings$.html"><span class="micon ob"></span><span>SmtpSettings</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../smtp/SmtpSettings.html"><span class="micon cl"></span><span>SmtpSettings</span></a></span></div></div><div class="ni n1"><span class="nh "><button class="ar icon-button "></button><a href="../tapir.html"><span class="micon pa"></span><span>tapir</span></a></span><div class="ni n2 "><span class="nh "><a href="../tapir/AccountApi$.html"><span class="micon ob"></span><span>AccountApi</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../tapir/AuthApi$.html"><span class="micon ob"></span><span>AuthApi</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../tapir/GroupApi$.html"><span class="micon ob"></span><span>GroupApi</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../tapir/LinkApi$.html"><span class="micon ob"></span><span>LinkApi</span></a></span></div><div class="ni n2 "><span class="nh "><a href="../tapir/Schemas$.html"><span class="micon ob"></span><span>Schemas</span></a></span></div><div class="ni n2"><span class="nh "><button class="ar icon-button "></button><a href="../tapir/SharingApi$.html"><span class="micon ob"></span><span>SharingApi</span></a></span><div class="ni n3 "><span class="nh "><a href="../tapir/SharingApi$$Endpoints.html"><span class="micon cl"></span><span>Endpoints</span></a></span></div></div><div class="ni n2 "><span class="nh "><a href="../tapir/SubjectPaths$.html"><span class="micon ob"></span><span>SubjectPaths</span></a></span></div></div></div></nav></div><div id="footer" class="body-small"><div class="left-container">Generated with</div><div class="right-container"><div class="text"></div></div><div class="text-mobile"></div></div><div id="scaladoc-searchBar"></div><div id="main"><div class="breadcrumbs container"><a href="../../../../index.html">Hecate</a>/<a href="../../hecate.html">com.alecdorrington.hecate</a>/<a href="../server.html">com.alecdorrington.hecate.server</a>/<a href="GrantStore.html">GrantStore</a></div><div id="content" class="body-medium"><div><div class="cover-header">
  <a href="GrantStore$.html"><span class="icon"><span class="micon cl"></span><span class="micon companion ob"></span></span></a>
  <h1 class="h600 multi">GrantStore</h1>
 </div>
@@ -10,13 +10,16 @@
 </div>
 <div class="main-signature mono-small-block">
  <div class="signature">
-  <span class="modifiers"><span t="k">final </span></span><span class="kind"><span t="k">class </span></span><a href="GrantStore.html" t="n" class="documentableName ">GrantStore</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">tables</span>: <a href="AuthTables.html" t="t">AuthTables</a>, <span t="k"></span><span data-unresolved-link="" t="n">db</span>: <a href="Transactor.html" t="t">Transactor</a>)
+  <span class="modifiers"><span t="k">final </span></span><span class="kind"><span t="k">class </span></span><a href="GrantStore.html" t="n" class="documentableName ">GrantStore</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">tables</span>: <a href="AuthTables.html" t="t">AuthTables</a>, <span t="k"></span><span data-unresolved-link="" t="n">db</span>: <a href="Transactor.html" t="t">Transactor</a>, <span t="k">val </span><span data-unresolved-link="" t="n">subjects</span>: <a href="Subjects.html" t="t">Subjects</a>, <span t="k"></span><span data-unresolved-link="" t="n">kinds</span>: <span data-unresolved-link="" t="t">Seq</span>[<a href="../model/ResourceKind.html" t="t">ResourceKind</a>[<span t="k">_</span>]])
  </div>
 </div>
 <div class="cover">
  <div class="doc">
-  <p>A store of grants: which principals hold which access over which resources, named in the host's own terms. Access is resolved against the principals the caller supplies; <a href="Permissions.html">Permissions</a> joins this with <a href="GroupStore.html">GroupStore</a>.</p>
-  <p>Writes are returned as actions to compose into the host's transactions. A principal holds at most one grant per resource only if the caller locks the resource's own row earlier in the same transaction before <a href="GrantStore.html#grant-85d">grant</a>, <a href="GrantStore.html#raise-85d">raise</a> or <a href="GrantStore.html#revokeOver-f35">revokeOver</a>, as the check-then-insert races under <code>READ COMMITTED</code> otherwise. A resource created in the same transaction needs no lock. A duplicate that slips through confers only its highest level, and the next grant replaces it.</p>
+  <p>A store of grants: which subjects hold which roles over which resources, of the kinds the host declares, and the resolver of the actions each user may take through them, joining the grants with the subjects the user acts as (<a href="Subjects.html">Subjects</a>): themselves, the groups they belong to, and the system if the host names them as acting for it. Access the host derives from its own data is not considered here.</p>
+  <p>Every kind of resource granted over is registered here when the store is made (<span data-unresolved-link="" title="Problem linking ResourceKind.Group: Couldn't resolve a member for the given link query">ResourceKind.Group</span> and <span data-unresolved-link="" title="Problem linking ResourceKind.User: Couldn't resolve a member for the given link query">ResourceKind.User</span> always are): a role means the actions its kind says it does, and a grant of a role its kind does not accept, or over a kind not registered, confers nothing. The store refuses to be made from kinds that share a name, name a role twice, name two actions alike or one with no name or a parenthesis or asterisk in it (as an action is read back from its code), have no role owning their resources (<span data-unresolved-link="" title="Problem linking ResourceKind.owns: Couldn't resolve a member for the given link query">ResourceKind.owns</span>), or name a role <code>view</code>, <code>edit</code> or <code>own</code> (once levels of access, rewritten as roles by <a href="AuthTables.html#createIfNotExists-0">AuthTables.createIfNotExists</a>). <a href="GrantStore.html#unaccepted-0">unaccepted</a> finds grants stored that confer nothing, for the host to check when it starts.</p>
+  <p>A check is typed by the kind of resource it is over: <a href="GrantStore.html#may-4e1">may</a> takes a resource and an action of its kind's own enumeration, so that asking after an action of another's does not compile.</p>
+  <p>An account (<span data-unresolved-link="" title="Problem linking Resource.user: Couldn't resolve a member for the given link query">Resource.user</span>) is a resource like any other: its user owns it from the start (<a href="UserStore.html#register-e9c">UserStore.register</a>), and someone else owning it manages it. What its user may do by being signed in as it, such as changing their password, needs no grant.</p>
+  <p>Writes are returned as actions to compose into the host's transactions. A subject holds at most one grant per resource only if the caller locks the resource's own row earlier in the same transaction before <a href="GrantStore.html#grant-85d">grant</a>, <a href="GrantStore.html#raise-85d">raise</a> or <a href="GrantStore.html#revokeOver-f35">revokeOver</a>, as the check-then-insert races under <code>READ COMMITTED</code> otherwise. A resource created in the same transaction needs no lock. A duplicate that slips through confers the actions of both roles, and the next grant replaces them.</p>
  </div>
  <section id="attributes">
   <h2 class="h500">Value parameters</h2>
@@ -24,6 +27,14 @@
    <dt class="body-small">db</dt>
    <dd class="body-medium">
     <p>The database to run queries against.</p>
+   </dd>
+   <dt class="body-small">kinds</dt>
+   <dd class="body-medium">
+    <p>The host's own kinds of resource, besides groups and accounts.</p>
+   </dd>
+   <dt class="body-small">subjects</dt>
+   <dd class="body-medium">
+    <p>The subjects users act as. Its operators act for the system.</p>
    </dd>
    <dt class="body-small">tables</dt>
    <dd class="body-medium">
@@ -89,18 +100,108 @@ node3 -> node2;
       <div class="member-group-header">
        <h3 data-togglable="Value members" class="h400">Value members</h3>
       </div>
+      <section id="Constructors">
+       <div class="documentableList expand">
+        <div class="documentableList-expander">
+         <button class="icon-button show-content expand"></button>
+         <h4 class="groupHeader h200">Constructors</h4>
+        </div>
+        <div class="documentableElement" id="&lt;init&gt;-fffffbea">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#&lt;init&gt;-fffffbea" t="n" class="documentableName ">this</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">tables</span>: <a href="AuthTables.html" t="t">AuthTables</a>, <span t="k"></span><span data-unresolved-link="" t="n">db</span>: <a href="Transactor.html" t="t">Transactor</a>)
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>A store of grants over groups and accounts alone, whose users act as themselves and their groups, never for the system.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>A store of grants over groups and accounts alone, whose users act as themselves and their groups, never for the system.</p>
+             </div>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">db</dt>
+              <dd class="body-medium">
+               <p>The database to run queries against.</p>
+              </dd>
+              <dt class="body-small">tables</dt>
+              <dd class="body-medium">
+               <p>The tables the grants are stored in.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small"></dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="documentableElement" id="&lt;init&gt;-cdf">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#&lt;init&gt;-cdf" t="n" class="documentableName ">this</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">tables</span>: <a href="AuthTables.html" t="t">AuthTables</a>, <span t="k"></span><span data-unresolved-link="" t="n">db</span>: <a href="Transactor.html" t="t">Transactor</a>, <span t="k"></span><span data-unresolved-link="" t="n">kinds</span>: <span data-unresolved-link="" t="t">Seq</span>[<a href="../model/ResourceKind.html" t="t">ResourceKind</a>[<span t="k">_</span>]])
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>A store of grants whose users act as themselves and their groups, never for the system.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>A store of grants whose users act as themselves and their groups, never for the system.</p>
+             </div>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">db</dt>
+              <dd class="body-medium">
+               <p>The database to run queries against.</p>
+              </dd>
+              <dt class="body-small">kinds</dt>
+              <dd class="body-medium">
+               <p>The host's own kinds of resource, besides groups and accounts.</p>
+              </dd>
+              <dt class="body-small">tables</dt>
+              <dd class="body-medium">
+               <p>The tables the grants are stored in.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small"></dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+       </div>
+      </section>
       <section id="Concrete-methods">
        <div class="documentableList expand">
         <div class="documentableList-expander">
          <button class="icon-button show-content expand"></button>
          <h4 class="groupHeader h200">Concrete methods</h4>
         </div>
-        <div class="documentableElement" id="access-ffffff16">
+        <div class="documentableElement" id="accepted-fffffb8f">
          <div class="documentableElement-expander">
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#access-ffffff16" t="n" class="documentableName ">access</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">principals</span>: <span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Principal.html" t="t">Principal</a>], <span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">Option</span>[<a href="../model/Access.html" t="t">Access</a>]]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#accepted-fffffb8f" t="n" class="documentableName ">accepted</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">grant</span>: <a href="../model/Grant.html" t="t">Grant</a>): <span data-unresolved-link="" t="t">Boolean</span>
            </div>
           </div>
          </div>
@@ -110,28 +211,24 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Resolves the highest access reaching a user over a resource, through a grant to any of the principals they act as.</p>
+             <p>Checks whether a grant would confer anything: its resource's kind is registered and accepts its role.</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Resolves the highest access reaching a user over a resource, through a grant to any of the principals they act as.</p>
+              <p>Checks whether a grant would confer anything: its resource's kind is registered and accepts its role.</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
-              <dt class="body-small">principals</dt>
+              <dt class="body-small">grant</dt>
               <dd class="body-medium">
-               <p>The principals the user acts as, from <a href="GroupStore.html#principalsOf-fffff496">GroupStore.principalsOf</a>: themselves, every group enclosing them, and any other they act for.</p>
-              </dd>
-              <dt class="body-small">resource</dt>
-              <dd class="body-medium">
-               <p>The resource to resolve access over.</p>
+               <p>The grant.</p>
               </dd>
              </dl>
              <h2 class="h200">Attributes</h2>
              <dl class="attributes attributes-small">
               <dt class="body-small">Returns</dt>
               <dd class="body-medium">
-               <p>An effect producing the highest level, or <code>None</code> if no grant reaches the user.</p>
+               <p>Whether the grant's role means anything over its resource.</p>
               </dd>
              </dl>
             </div>
@@ -139,12 +236,12 @@ node3 -> node2;
           </div>
          </div>
         </div>
-        <div class="documentableElement" id="accessible-f51">
+        <div class="documentableElement" id="accepts-852">
          <div class="documentableElement-expander">
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#accessible-f51" t="n" class="documentableName ">accessible</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">principals</span>: <span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Principal.html" t="t">Principal</a>], <span t="k"></span><span data-unresolved-link="" t="n">kind</span>: <span data-unresolved-link="" t="t">String</span>, <span t="k"></span><span data-unresolved-link="" t="n">least</span>: <a href="../model/Access.html" t="t">Access</a>): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">Set</span>[<span data-unresolved-link="" t="t">Long</span>]]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#accepts-852" t="n" class="documentableName ">accepts</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">kind</span>: <a href="../model/ResourceKind.html" t="t">ResourceKind</a>[<span t="k">_</span>], <span t="k"></span><span data-unresolved-link="" t="n">role</span>: <a href="../model/Role.html" t="t">Role</a>): <span data-unresolved-link="" t="t">Boolean</span>
            </div>
           </div>
          </div>
@@ -154,25 +251,76 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Lists, in one query, the resources of one kind over which a user holds at least the given access.</p>
+             <p>Checks whether a kind of resource is registered and accepts a role.</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Lists, in one query, the resources of one kind over which a user holds at least the given access.</p>
+              <p>Checks whether a kind of resource is registered and accepts a role.</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
               <dt class="body-small">kind</dt>
               <dd class="body-medium">
-               <p>The kind of resource, as the host names it.</p>
+               <p>The kind.</p>
               </dd>
-              <dt class="body-small">least</dt>
+              <dt class="body-small">role</dt>
               <dd class="body-medium">
-               <p>The lowest level of access that counts.</p>
+               <p>The role.</p>
               </dd>
-              <dt class="body-small">principals</dt>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">Returns</dt>
               <dd class="body-medium">
-               <p>The principals the user acts as, as for <a href="GrantStore.html#access-ffffff16">access</a>.</p>
+               <p>Whether the role means anything over resources of the kind.</p>
+              </dd>
+             </dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="documentableElement" id="accessible-fffffb95">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#accessible-fffffb95" t="n" class="documentableName ">accessible</a>[<span t="k"></span><span data-unresolved-link="" t="t">A</span><span t="k"> &lt;: </span><a href="../model/Action$$Named.html" t="t">Named</a>[<span data-unresolved-link="" t="t">A</span>]](<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">user</span>: <span data-unresolved-link="" t="t">Long</span>, <span t="k"></span><span data-unresolved-link="" t="n">kind</span>: <a href="../model/ResourceKind.html" t="t">ResourceKind</a>[<span data-unresolved-link="" t="t">A</span>], <span t="k"></span><span data-unresolved-link="" t="n">action</span>: <a href="../model/Action.html" t="t">Action</a>[<span data-unresolved-link="" t="t">A</span>]): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">Set</span>[<span data-unresolved-link="" t="t">Long</span>]]
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>Lists the resources of one kind over which the grants reaching a user let them take an action.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>Lists the resources of one kind over which the grants reaching a user let them take an action.</p>
+             </div>
+             <h2 class="h200">Type parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">A</dt>
+              <dd class="body-medium">
+               <p>The kind's enumeration of named actions.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">action</dt>
+              <dd class="body-medium">
+               <p>The action to take.</p>
+              </dd>
+              <dt class="body-small">kind</dt>
+              <dd class="body-medium">
+               <p>The kind of resource.</p>
+              </dd>
+              <dt class="body-small">user</dt>
+              <dd class="body-medium">
+               <p>The identifier of the user.</p>
               </dd>
              </dl>
              <h2 class="h200">Attributes</h2>
@@ -180,6 +328,239 @@ node3 -> node2;
               <dt class="body-small">Returns</dt>
               <dd class="body-medium">
                <p>An effect producing the identifiers of the resources.</p>
+              </dd>
+             </dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="documentableElement" id="actions-fffff6a0">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#actions-fffff6a0" t="n" class="documentableName ">actions</a>[<span t="k"></span><span data-unresolved-link="" t="t">A</span><span t="k"> &lt;: </span><a href="../model/Action$$Named.html" t="t">Named</a>[<span data-unresolved-link="" t="t">A</span>]](<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">user</span>: <span data-unresolved-link="" t="t">Long</span>, <span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>[<span data-unresolved-link="" t="t">A</span>]): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">Set</span>[<a href="../model/Action.html" t="t">Action</a>[<span data-unresolved-link="" t="t">A</span>]]]
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>Resolves the actions a user may take over a resource through the grants reaching them: those of every role they hold that its kind accepts.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>Resolves the actions a user may take over a resource through the grants reaching them: those of every role they hold that its kind accepts.</p>
+             </div>
+             <h2 class="h200">Type parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">A</dt>
+              <dd class="body-medium">
+               <p>The enumeration of named actions of the resource's kind.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">resource</dt>
+              <dd class="body-medium">
+               <p>The resource to resolve actions over.</p>
+              </dd>
+              <dt class="body-small">user</dt>
+              <dd class="body-medium">
+               <p>The identifier of the user.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">Returns</dt>
+              <dd class="body-medium">
+               <p>An effect producing the actions, none if no grant reaches the user.</p>
+              </dd>
+             </dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="documentableElement" id="actionsOver-fffff454">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#actionsOver-fffff454" t="n" class="documentableName ">actionsOver</a>[<span t="k"></span><span data-unresolved-link="" t="t">A</span><span t="k"> &lt;: </span><a href="../model/Action$$Named.html" t="t">Named</a>[<span data-unresolved-link="" t="t">A</span>]](<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">user</span>: <span data-unresolved-link="" t="t">Long</span>, <span t="k"></span><span data-unresolved-link="" t="n">kind</span>: <a href="../model/ResourceKind.html" t="t">ResourceKind</a>[<span data-unresolved-link="" t="t">A</span>]): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">Map</span>[<span data-unresolved-link="" t="t">Long</span>, <span data-unresolved-link="" t="t">Set</span>[<a href="../model/Action.html" t="t">Action</a>[<span data-unresolved-link="" t="t">A</span>]]]]
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>Resolves, in one query, the actions a user may take over every resource of one kind that a grant reaching them names.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>Resolves, in one query, the actions a user may take over every resource of one kind that a grant reaching them names.</p>
+             </div>
+             <h2 class="h200">Type parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">A</dt>
+              <dd class="body-medium">
+               <p>The kind's enumeration of named actions.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">kind</dt>
+              <dd class="body-medium">
+               <p>The kind of resource.</p>
+              </dd>
+              <dt class="body-small">user</dt>
+              <dd class="body-medium">
+               <p>The identifier of the user.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">Returns</dt>
+              <dd class="body-medium">
+               <p>An effect producing each resource's identifier mapped to the actions the user may take over it; resources the user may do nothing to are absent.</p>
+              </dd>
+             </dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="documentableElement" id="actionsOverAt-dec">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#actionsOverAt-dec" t="n" class="documentableName ">actionsOverAt</a>[<span t="k"></span><span data-unresolved-link="" t="t">A</span><span t="k"> &lt;: </span><a href="../model/Action$$Named.html" t="t">Named</a>[<span data-unresolved-link="" t="t">A</span>]](<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">user</span>: <span data-unresolved-link="" t="t">Long</span>, <span t="k"></span><span data-unresolved-link="" t="n">kind</span>: <a href="../model/ResourceKind.html" t="t">ResourceKind</a>[<span data-unresolved-link="" t="t">A</span>]): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">Map</span>[<span data-unresolved-link="" t="t">Long</span>, <span data-unresolved-link="" t="t">Set</span>[<a href="../model/Action.html" t="t">Action</a>[<span data-unresolved-link="" t="t">A</span>]]]]
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>As <a href="GrantStore.html#actionsOver-fffff454">actionsOver</a>, in the caller's transaction, so that a host can read them together with what it locks.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>As <a href="GrantStore.html#actionsOver-fffff454">actionsOver</a>, in the caller's transaction, so that a host can read them together with what it locks.</p>
+             </div>
+             <h2 class="h200">Type parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">A</dt>
+              <dd class="body-medium">
+               <p>The kind's enumeration of named actions.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">kind</dt>
+              <dd class="body-medium">
+               <p>The kind of resource.</p>
+              </dd>
+              <dt class="body-small">user</dt>
+              <dd class="body-medium">
+               <p>The identifier of the user.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">Returns</dt>
+              <dd class="body-medium">
+               <p>An action yielding each resource's identifier mapped to the actions.</p>
+              </dd>
+             </dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="documentableElement" id="addressable-fffff496">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#addressable-fffff496" t="n" class="documentableName ">addressable</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">user</span>: <span data-unresolved-link="" t="t">Long</span>): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">List</span>[<a href="../model/Subject.html" t="t">Subject</a>]]
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>Lists the subjects a user may address: themselves, the system if they act for it, the groups they may change, those groups' accepted members, and the groups that own a group they belong to (so that a member may give something to whoever runs their group). Invitees are excluded, as addressing someone gives them something, which needs a relation they agreed to.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>Lists the subjects a user may address: themselves, the system if they act for it, the groups they may change, those groups' accepted members, and the groups that own a group they belong to (so that a member may give something to whoever runs their group). Invitees are excluded, as addressing someone gives them something, which needs a relation they agreed to.</p>
+             </div>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">user</dt>
+              <dd class="body-medium">
+               <p>The identifier of the user.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">Returns</dt>
+              <dd class="body-medium">
+               <p>An effect producing the subjects, the user first.</p>
+              </dd>
+             </dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="documentableElement" id="addressersOf-fffff496">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#addressersOf-fffff496" t="n" class="documentableName ">addressersOf</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">user</span>: <span data-unresolved-link="" t="t">Long</span>): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">Set</span>[<span data-unresolved-link="" t="t">Long</span>]]
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>Finds everyone who may address a user: whoever may take <span data-unresolved-link="" title="Problem linking Action.Edit: Couldn't resolve a member for the given link query">Action.Edit</span> over a group the user belongs to (<a href="Subjects.html#enclosing-fffff496">Subjects.enclosing</a>), as whatever is addressed to a group reaches the groups within it.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>Finds everyone who may address a user: whoever may take <span data-unresolved-link="" title="Problem linking Action.Edit: Couldn't resolve a member for the given link query">Action.Edit</span> over a group the user belongs to (<a href="Subjects.html#enclosing-fffff496">Subjects.enclosing</a>), as whatever is addressed to a group reaches the groups within it.</p>
+             </div>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">user</dt>
+              <dd class="body-medium">
+               <p>The identifier of the user.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">Returns</dt>
+              <dd class="body-medium">
+               <p>An effect producing the users' identifiers.</p>
               </dd>
              </dl>
             </div>
@@ -202,11 +583,11 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Grants a principal exactly the given access over a resource, replacing any it held, higher or lower. Locks a person's row, so that a grant and the person's <a href="AccountStore.html#delete-fffff496">AccountStore.delete</a> take turns.</p>
+             <p>Grants a subject exactly the given role over a resource, replacing any it held. Locks a person's row, so that a grant and the person's <a href="AccountStore.html#delete-fffff496">AccountStore.delete</a> take turns. Fails if the role confers nothing there (see <a href="GrantStore.html#accepted-fffffb8f">accepted</a>).</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Grants a principal exactly the given access over a resource, replacing any it held, higher or lower. Locks a person's row, so that a grant and the person's <a href="AccountStore.html#delete-fffff496">AccountStore.delete</a> take turns.</p>
+              <p>Grants a subject exactly the given role over a resource, replacing any it held. Locks a person's row, so that a grant and the person's <a href="AccountStore.html#delete-fffff496">AccountStore.delete</a> take turns. Fails if the role confers nothing there (see <a href="GrantStore.html#accepted-fffffb8f">accepted</a>).</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
@@ -232,7 +613,7 @@ node3 -> node2;
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#granted-f35" t="n" class="documentableName ">granted</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">List</span>[<a href="../model/Grant.html" t="t">Grant</a>]]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#granted-f35" t="n" class="documentableName ">granted</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>[<span t="k">_</span>]): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">List</span>[<a href="../model/Grant.html" t="t">Grant</a>]]
            </div>
           </div>
          </div>
@@ -242,11 +623,11 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Lists the readable grants over a resource within the caller's transaction, such as after locking it.</p>
+             <p>Lists the grants over a resource that confer anything, within the caller's transaction, such as after locking it.</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Lists the readable grants over a resource within the caller's transaction, such as after locking it.</p>
+              <p>Lists the grants over a resource that confer anything, within the caller's transaction, such as after locking it.</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
@@ -267,12 +648,12 @@ node3 -> node2;
           </div>
          </div>
         </div>
-        <div class="documentableElement" id="levels-fffff3e2">
+        <div class="documentableElement" id="holders-fffff32b">
          <div class="documentableElement-expander">
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#levels-fffff3e2" t="n" class="documentableName ">levels</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">principals</span>: <span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Principal.html" t="t">Principal</a>], <span t="k"></span><span data-unresolved-link="" t="n">kind</span>: <span data-unresolved-link="" t="t">String</span>): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">Map</span>[<span data-unresolved-link="" t="t">Long</span>, <a href="../model/Access.html" t="t">Access</a>]]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#holders-fffff32b" t="n" class="documentableName ">holders</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>[<span t="k">_</span>]): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">Set</span>[<span data-unresolved-link="" t="t">Long</span>]]
            </div>
           </div>
          </div>
@@ -282,28 +663,214 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Resolves, in one query, the highest access a user holds over every resource of one kind that a readable grant reaching them names.</p>
+             <p>Finds every user whom the grants over a resource reach: its personal grantees, the members of any group they are granted to or of a group within one, and, if granted to the system, everyone acting for it. The reverse of <a href="GrantStore.html#actions-fffff6a0">actions</a>.</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Resolves, in one query, the highest access a user holds over every resource of one kind that a readable grant reaching them names.</p>
+              <p>Finds every user whom the grants over a resource reach: its personal grantees, the members of any group they are granted to or of a group within one, and, if granted to the system, everyone acting for it. The reverse of <a href="GrantStore.html#actions-fffff6a0">actions</a>.</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
-              <dt class="body-small">kind</dt>
+              <dt class="body-small">resource</dt>
               <dd class="body-medium">
-               <p>The kind of resource, as the host names it.</p>
-              </dd>
-              <dt class="body-small">principals</dt>
-              <dd class="body-medium">
-               <p>The principals the user acts as, as for <a href="GrantStore.html#access-ffffff16">access</a>.</p>
+               <p>The resource whose holders to find.</p>
               </dd>
              </dl>
              <h2 class="h200">Attributes</h2>
              <dl class="attributes attributes-small">
               <dt class="body-small">Returns</dt>
               <dd class="body-medium">
-               <p>An effect producing each resource's identifier mapped to the highest level the user holds over it.</p>
+               <p>An effect producing the identifiers of the users.</p>
+              </dd>
+             </dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="documentableElement" id="holders-5dd">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#holders-5dd" t="n" class="documentableName ">holders</a>[<span t="k"></span><span data-unresolved-link="" t="t">A</span><span t="k"> &lt;: </span><a href="../model/Action$$Named.html" t="t">Named</a>[<span data-unresolved-link="" t="t">A</span>]](<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>[<span data-unresolved-link="" t="t">A</span>], <span t="k"></span><span data-unresolved-link="" t="n">action</span>: <a href="../model/Action.html" t="t">Action</a>[<span data-unresolved-link="" t="t">A</span>]): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">Set</span>[<span data-unresolved-link="" t="t">Long</span>]]
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>Finds every user whom grants letting their holders take an action over a resource reach, as <a href="GrantStore.html#holders-5dd">holders</a> does those of any grant. The reverse of <a href="GrantStore.html#may-4e1">may</a>.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>Finds every user whom grants letting their holders take an action over a resource reach, as <a href="GrantStore.html#holders-5dd">holders</a> does those of any grant. The reverse of <a href="GrantStore.html#may-4e1">may</a>.</p>
+             </div>
+             <h2 class="h200">Type parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">A</dt>
+              <dd class="body-medium">
+               <p>The enumeration of named actions of the resource's kind.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">action</dt>
+              <dd class="body-medium">
+               <p>The action that counts.</p>
+              </dd>
+              <dt class="body-small">resource</dt>
+              <dd class="body-medium">
+               <p>The resource whose holders to find.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">Returns</dt>
+              <dd class="body-medium">
+               <p>An effect producing the identifiers of the users.</p>
+              </dd>
+             </dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="documentableElement" id="kind-fffffd22">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#kind-fffffd22" t="n" class="documentableName ">kind</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">name</span>: <span data-unresolved-link="" t="t">String</span>): <span data-unresolved-link="" t="t">Option</span>[<a href="../model/ResourceKind.html" t="t">ResourceKind</a>[<span t="k">_</span>]]
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>Finds a kind of resource registered here.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>Finds a kind of resource registered here.</p>
+             </div>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">name</dt>
+              <dd class="body-medium">
+               <p>The name of the kind.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">Returns</dt>
+              <dd class="body-medium">
+               <p>The kind, or <code>None</code> if it is not registered.</p>
+              </dd>
+             </dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="documentableElement" id="may-4e1">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#may-4e1" t="n" class="documentableName ">may</a>[<span t="k"></span><span data-unresolved-link="" t="t">A</span><span t="k"> &lt;: </span><a href="../model/Action$$Named.html" t="t">Named</a>[<span data-unresolved-link="" t="t">A</span>]](<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">user</span>: <span data-unresolved-link="" t="t">Long</span>, <span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>[<span data-unresolved-link="" t="t">A</span>], <span t="k"></span><span data-unresolved-link="" t="n">action</span>: <a href="../model/Action.html" t="t">Action</a>[<span data-unresolved-link="" t="t">A</span>]): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">Boolean</span>]
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>Checks whether the grants reaching a user let them take an action over a resource, one its kind names or the sharing of one.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>Checks whether the grants reaching a user let them take an action over a resource, one its kind names or the sharing of one.</p>
+             </div>
+             <h2 class="h200">Type parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">A</dt>
+              <dd class="body-medium">
+               <p>The enumeration of named actions of the resource's kind.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">action</dt>
+              <dd class="body-medium">
+               <p>The action to take.</p>
+              </dd>
+              <dt class="body-small">resource</dt>
+              <dd class="body-medium">
+               <p>The resource to act on.</p>
+              </dd>
+              <dt class="body-small">user</dt>
+              <dd class="body-medium">
+               <p>The identifier of the user.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">Returns</dt>
+              <dd class="body-medium">
+               <p>An effect producing whether the user may take it.</p>
+              </dd>
+             </dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="documentableElement" id="mayAddress-fffffa0f">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#mayAddress-fffffa0f" t="n" class="documentableName ">mayAddress</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">user</span>: <span data-unresolved-link="" t="t">Long</span>, <span t="k"></span><span data-unresolved-link="" t="n">subject</span>: <a href="../model/Subject.html" t="t">Subject</a>): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">Boolean</span>]
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>Checks whether <a href="GrantStore.html#addressable-fffff496">addressable</a> would list a subject.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>Checks whether <a href="GrantStore.html#addressable-fffff496">addressable</a> would list a subject.</p>
+             </div>
+             <h2 class="h200">Value parameters</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">subject</dt>
+              <dd class="body-medium">
+               <p>The subject to address.</p>
+              </dd>
+              <dt class="body-small">user</dt>
+              <dd class="body-medium">
+               <p>The identifier of the user.</p>
+              </dd>
+             </dl>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">Returns</dt>
+              <dd class="body-medium">
+               <p>An effect producing whether the user may address the subject.</p>
               </dd>
              </dl>
             </div>
@@ -316,7 +883,7 @@ node3 -> node2;
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#over-fffff32b" t="n" class="documentableName ">over</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">List</span>[<a href="../model/Grant.html" t="t">Grant</a>]]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#over-fffff32b" t="n" class="documentableName ">over</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>[<span t="k">_</span>]): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">List</span>[<a href="../model/Grant.html" t="t">Grant</a>]]
            </div>
           </div>
          </div>
@@ -326,11 +893,11 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Lists the readable grants over a resource.</p>
+             <p>Lists the grants over a resource that confer anything (see <a href="GrantStore.html#accepted-fffffb8f">accepted</a>).</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Lists the readable grants over a resource.</p>
+              <p>Lists the grants over a resource that confer anything (see <a href="GrantStore.html#accepted-fffffb8f">accepted</a>).</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
@@ -351,12 +918,12 @@ node3 -> node2;
           </div>
          </div>
         </div>
-        <div class="documentableElement" id="overAll-b22">
+        <div class="documentableElement" id="overAll-fffff18a">
          <div class="documentableElement-expander">
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#overAll-b22" t="n" class="documentableName ">overAll</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">kind</span>: <span data-unresolved-link="" t="t">String</span>, <span t="k"></span><span data-unresolved-link="" t="n">ids</span>: <span data-unresolved-link="" t="t">Seq</span>[<span data-unresolved-link="" t="t">Long</span>]): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">List</span>[<a href="../model/Grant.html" t="t">Grant</a>]]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#overAll-fffff18a" t="n" class="documentableName ">overAll</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">kind</span>: <a href="../model/ResourceKind.html" t="t">ResourceKind</a>[<span t="k">_</span>], <span t="k"></span><span data-unresolved-link="" t="n">ids</span>: <span data-unresolved-link="" t="t">Seq</span>[<span data-unresolved-link="" t="t">Long</span>]): <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">List</span>[<a href="../model/Grant.html" t="t">Grant</a>]]
            </div>
           </div>
          </div>
@@ -366,11 +933,11 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Lists, in one query, the readable grants over several resources of one kind.</p>
+             <p>Lists, in one query, the grants over several resources of one kind that confer anything.</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Lists, in one query, the readable grants over several resources of one kind.</p>
+              <p>Lists, in one query, the grants over several resources of one kind that confer anything.</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
@@ -380,7 +947,7 @@ node3 -> node2;
               </dd>
               <dt class="body-small">kind</dt>
               <dd class="body-medium">
-               <p>The kind of the resources, as the host names it.</p>
+               <p>The kind of the resources.</p>
               </dd>
              </dl>
              <h2 class="h200">Attributes</h2>
@@ -395,12 +962,12 @@ node3 -> node2;
           </div>
          </div>
         </div>
-        <div class="documentableElement" id="ownedAlone-3a3">
+        <div class="documentableElement" id="ownedAlone-e0b">
          <div class="documentableElement-expander">
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#ownedAlone-3a3" t="n" class="documentableName ">ownedAlone</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">user</span>: <span data-unresolved-link="" t="t">Long</span>, <span t="k"></span><span data-unresolved-link="" t="n">kind</span>: <span data-unresolved-link="" t="t">String</span>): <span data-unresolved-link="" t="t">Query</span>[<span data-unresolved-link="" t="t">Rep</span>[<span data-unresolved-link="" t="t">Long</span>], <span data-unresolved-link="" t="t">Long</span>, <span data-unresolved-link="" t="t">Seq</span>]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#ownedAlone-e0b" t="n" class="documentableName ">ownedAlone</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">user</span>: <span data-unresolved-link="" t="t">Long</span>, <span t="k"></span><span data-unresolved-link="" t="n">kind</span>: <a href="../model/ResourceKind.html" t="t">ResourceKind</a>[<span t="k">_</span>]): <span data-unresolved-link="" t="t">Query</span>[<span data-unresolved-link="" t="t">Rep</span>[<span data-unresolved-link="" t="t">Long</span>], <span data-unresolved-link="" t="t">Long</span>, <span data-unresolved-link="" t="t">Seq</span>]
            </div>
           </div>
          </div>
@@ -420,7 +987,7 @@ node3 -> node2;
              <dl class="attributes attributes-small">
               <dt class="body-small">kind</dt>
               <dd class="body-medium">
-               <p>The kind of resource, as the host names it.</p>
+               <p>The kind of resource.</p>
               </dd>
               <dt class="body-small">user</dt>
               <dd class="body-medium">
@@ -444,7 +1011,7 @@ node3 -> node2;
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#ownedByAny-1e3" t="n" class="documentableName ">ownedByAny</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">principals</span>: <span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Principal.html" t="t">Principal</a>]): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Resource.html" t="t">Resource</a>]]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#ownedByAny-1e3" t="n" class="documentableName ">ownedByAny</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">subjects</span>: <span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Subject.html" t="t">Subject</a>]): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Resource.html" t="t">Resource</a>[<span t="k">_</span>]]]
            </div>
           </div>
          </div>
@@ -454,15 +1021,15 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Finds the resources any of the given principals holds <code>Own</code> over.</p>
+             <p>Finds the resources any of the given subjects owns.</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Finds the resources any of the given principals holds <code>Own</code> over.</p>
+              <p>Finds the resources any of the given subjects owns.</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
-              <dt class="body-small">principals</dt>
+              <dt class="body-small">subjects</dt>
               <dd class="body-medium">
                <p>The users or groups.</p>
               </dd>
@@ -484,7 +1051,7 @@ node3 -> node2;
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#ownedSolelyBy-1e3" t="n" class="documentableName ">ownedSolelyBy</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">principals</span>: <span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Principal.html" t="t">Principal</a>]): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Resource.html" t="t">Resource</a>]]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#ownedSolelyBy-1e3" t="n" class="documentableName ">ownedSolelyBy</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">subjects</span>: <span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Subject.html" t="t">Subject</a>]): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Resource.html" t="t">Resource</a>[<span t="k">_</span>]]]
            </div>
           </div>
          </div>
@@ -494,15 +1061,15 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Finds the resources of which the given principals are, between them, the only holders of <code>Own</code>. Any other holder counts, even a group with no members, so this guarantees only that some principal would still hold <code>Own</code>, not that anyone could still reach the resource.</p>
+             <p>Finds the resources of which the given subjects are, between them, the only owners: the only holders of a role owning them (<span data-unresolved-link="" title="Problem linking ResourceKind.owns: Couldn't resolve a member for the given link query">ResourceKind.owns</span>). Any other owner counts, even a group with no members, so this guarantees only that some subject would still own the resource, not that anyone could still reach it.</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Finds the resources of which the given principals are, between them, the only holders of <code>Own</code>. Any other holder counts, even a group with no members, so this guarantees only that some principal would still hold <code>Own</code>, not that anyone could still reach the resource.</p>
+              <p>Finds the resources of which the given subjects are, between them, the only owners: the only holders of a role owning them (<span data-unresolved-link="" title="Problem linking ResourceKind.owns: Couldn't resolve a member for the given link query">ResourceKind.owns</span>). Any other owner counts, even a group with no members, so this guarantees only that some subject would still own the resource, not that anyone could still reach it.</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
-              <dt class="body-small">principals</dt>
+              <dt class="body-small">subjects</dt>
               <dd class="body-medium">
                <p>The users and groups about to be deleted together.</p>
               </dd>
@@ -534,11 +1101,11 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Grants a principal at least the given access over a resource, keeping any higher access it holds. Locks as <a href="GrantStore.html#grant-85d">grant</a> does.</p>
+             <p>Grants a subject the given role over a resource unless that would take anything from it: the role replaces those it holds there only if it lets it take every action they do, and nothing changes otherwise, whether the roles held cover the role's actions already or neither covers the other. Locks and fails as <a href="GrantStore.html#grant-85d">grant</a> does.</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Grants a principal at least the given access over a resource, keeping any higher access it holds. Locks as <a href="GrantStore.html#grant-85d">grant</a> does.</p>
+              <p>Grants a subject the given role over a resource unless that would take anything from it: the role replaces those it holds there only if it lets it take every action they do, and nothing changes otherwise, whether the roles held cover the role's actions already or neither covers the other. Locks and fails as <a href="GrantStore.html#grant-85d">grant</a> does.</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
@@ -559,12 +1126,12 @@ node3 -> node2;
           </div>
          </div>
         </div>
-        <div class="documentableElement" id="revoke-2e4">
+        <div class="documentableElement" id="revoke-1a6">
          <div class="documentableElement-expander">
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#revoke-2e4" t="n" class="documentableName ">revoke</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>, <span t="k"></span><span data-unresolved-link="" t="n">principal</span>: <a href="../model/Principal.html" t="t">Principal</a>): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">Unit</span>]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#revoke-1a6" t="n" class="documentableName ">revoke</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>[<span t="k">_</span>], <span t="k"></span><span data-unresolved-link="" t="n">subject</span>: <a href="../model/Subject.html" t="t">Subject</a>): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">Unit</span>]
            </div>
           </div>
          </div>
@@ -574,21 +1141,21 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Withdraws a principal's access over a resource.</p>
+             <p>Withdraws a subject's access over a resource.</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Withdraws a principal's access over a resource.</p>
+              <p>Withdraws a subject's access over a resource.</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
-              <dt class="body-small">principal</dt>
-              <dd class="body-medium">
-               <p>The user or group to withdraw access from.</p>
-              </dd>
               <dt class="body-small">resource</dt>
               <dd class="body-medium">
                <p>The resource to withdraw access over.</p>
+              </dd>
+              <dt class="body-small">subject</dt>
+              <dd class="body-medium">
+               <p>The user or group to withdraw access from.</p>
               </dd>
              </dl>
              <h2 class="h200">Attributes</h2>
@@ -608,7 +1175,7 @@ node3 -> node2;
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#revokeHeldBy-1e3" t="n" class="documentableName ">revokeHeldBy</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">principals</span>: <span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Principal.html" t="t">Principal</a>]): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">Unit</span>]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#revokeHeldBy-1e3" t="n" class="documentableName ">revokeHeldBy</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">subjects</span>: <span data-unresolved-link="" t="t">Seq</span>[<a href="../model/Subject.html" t="t">Subject</a>]): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">Unit</span>]
            </div>
           </div>
          </div>
@@ -618,15 +1185,15 @@ node3 -> node2;
            <div class="originInfo"></div>
            <div class="memberDocumentation">
             <div class="documentableBrief doc">
-             <p>Withdraws every grant held by any of the given principals.</p>
+             <p>Withdraws every grant held by any of the given subjects.</p>
             </div>
             <div class="cover">
              <div class="doc">
-              <p>Withdraws every grant held by any of the given principals.</p>
+              <p>Withdraws every grant held by any of the given subjects.</p>
              </div>
              <h2 class="h200">Value parameters</h2>
              <dl class="attributes attributes-small">
-              <dt class="body-small">principals</dt>
+              <dt class="body-small">subjects</dt>
               <dd class="body-medium">
                <p>The users or groups whose grants to withdraw.</p>
               </dd>
@@ -648,7 +1215,7 @@ node3 -> node2;
           <button class="icon-button ar show-content"></button>
           <div class="header monospace mono-medium">
            <div class="signature">
-            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#revokeOver-f35" t="n" class="documentableName ">revokeOver</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">Unit</span>]
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#revokeOver-f35" t="n" class="documentableName ">revokeOver</a>(<span t="k"></span><span t="k"></span><span data-unresolved-link="" t="n">resource</span>: <a href="../model/Resource.html" t="t">Resource</a>[<span t="k">_</span>]): <span data-unresolved-link="" t="t">DBIO</span>[<span data-unresolved-link="" t="t">Unit</span>]
            </div>
           </div>
          </div>
@@ -683,6 +1250,56 @@ node3 -> node2;
           </div>
          </div>
         </div>
+        <div class="documentableElement" id="unaccepted-0">
+         <div class="documentableElement-expander">
+          <button class="icon-button ar show-content"></button>
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">def </span></span><a href="GrantStore.html#unaccepted-0" t="n" class="documentableName ">unaccepted</a>: <span data-unresolved-link="" t="t">IO</span>[<span data-unresolved-link="" t="t">List</span>[<a href="../model/Grant.html" t="t">Grant</a>]]
+           </div>
+          </div>
+         </div>
+         <div class="docs">
+          <span class="modifiers"></span>
+          <div>
+           <div class="originInfo"></div>
+           <div class="memberDocumentation">
+            <div class="documentableBrief doc">
+             <p>Finds the stored grants that confer nothing, as their kind is not registered or does not accept their role, for the host to report or withdraw when it starts.</p>
+            </div>
+            <div class="cover">
+             <div class="doc">
+              <p>Finds the stored grants that confer nothing, as their kind is not registered or does not accept their role, for the host to report or withdraw when it starts.</p>
+             </div>
+             <h2 class="h200">Attributes</h2>
+             <dl class="attributes attributes-small">
+              <dt class="body-small">Returns</dt>
+              <dd class="body-medium">
+               <p>An effect producing the grants.</p>
+              </dd>
+             </dl>
+            </div>
+           </div>
+          </div>
+         </div>
+        </div>
+       </div>
+      </section>
+      <section id="Concrete-fields">
+       <div class="documentableList expand">
+        <div class="documentableList-expander">
+         <button class="icon-button show-content expand"></button>
+         <h4 class="groupHeader h200">Concrete fields</h4>
+        </div>
+        <div class="documentableElement" id="subjects-0">
+         <div class="documentableElement-expander">
+          <div class="header monospace mono-medium">
+           <div class="signature">
+            <span class="modifiers"></span><span class="kind"><span t="k">val </span></span><a href="GrantStore.html#subjects-0" t="n" class="documentableName ">subjects</a>: <a href="Subjects.html" t="t">Subjects</a>
+           </div>
+          </div>
+         </div>
+        </div>
        </div>
       </section>
      </div>
@@ -690,4 +1307,4 @@ node3 -> node2;
    </div>
   </div>
  </div>
-</section></div><div id="toc" class="body-small"><div id="toc-container"><span class="toc-title h200">In this article</span><nav class="toc-nav"><ul class="toc-list"><li><a href="#attributes">Value parameters</a></li><li><a href="#members-list">Members list</a><ul><li><a href="#Value-members">Value members</a><ul><li><a href="#Concrete-methods">Concrete methods</a></li></ul></li></ul></li></ul></nav></div></div></div><div id="footer" class="body-small mobile-footer"><div class="left-container">Generated with</div><div class="right-container"><div class="text"></div></div><div class="text-mobile"></div></div></div></div></body></html>
+</section></div><div id="toc" class="body-small"><div id="toc-container"><span class="toc-title h200">In this article</span><nav class="toc-nav"><ul class="toc-list"><li><a href="#attributes">Value parameters</a></li><li><a href="#members-list">Members list</a><ul><li><a href="#Value-members">Value members</a><ul><li><a href="#Constructors">Constructors</a></li><li><a href="#Concrete-methods">Concrete methods</a></li><li><a href="#Concrete-fields">Concrete fields</a></li></ul></li></ul></li></ul></nav></div></div></div><div id="footer" class="body-small mobile-footer"><div class="left-container">Generated with</div><div class="right-container"><div class="text"></div></div><div class="text-mobile"></div></div></div></div></body></html>
