@@ -121,7 +121,7 @@ enum AuthRefusal:
     * see, alike so that identifiers cannot be probed.
     *
     * @param kind
-    *   The kind of the resource, as the host names it.
+    *   The name of the resource's kind.
     */
   case ResourceMissing(kind: String)
 
@@ -130,7 +130,7 @@ enum AuthRefusal:
     * grant or withdraw a role they may not share (see [[ResourceKind]]).
     *
     * @param kind
-    *   The kind of the resource, as the host names it.
+    *   The name of the resource's kind.
     */
   case MayNotShare(kind: String)
 
@@ -139,7 +139,7 @@ enum AuthRefusal:
     * [[Action.ShareAll]] of every action its kind names.
     *
     * @param kind
-    *   The kind of the resource, as the host names it.
+    *   The name of the resource's kind.
     */
   case LastOwner(kind: String)
 

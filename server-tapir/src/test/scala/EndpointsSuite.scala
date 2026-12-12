@@ -6,9 +6,9 @@ import cats.effect.IO
 import com.alecdorrington.hecate.api.Protocol
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  Credentials, EmailChange, EmailConfirmation, EmailStatus, Group, GroupDetails,
-  Guest, LinkTarget, ManagedGroup, PasswordReset, PasswordResetRequest, User,
-  Welcome,
+  Credentials, EmailChange, EmailConfirmation, EmailStatus, Grant, Group,
+  GroupDetails, Guest, LinkTarget, ManagedGroup, PasswordReset,
+  PasswordResetRequest, Resource, ResourceKind, Role, Subject, User, Welcome,
 }
 import io.circe.Decoder
 import io.circe.parser.decode
@@ -209,6 +209,65 @@ class EndpointsSuite extends CatsEffectSuite:
         assertEquals(
           read[LinkTarget](followed),
           Right(LinkTarget.Joining(group)),
+        )
+
+  test("each kind's sharing is served beneath its own path, by the kind"):
+    served(): call =>
+      def get(session: String, path: Any*) = call(
+        basicRequest
+          .get(uri"http://test/api/${ path.map(_.toString) }")
+          .cookie(Protocol.sessionCookie, session),
+      )
+      for
+        owner <- call(register("owner"))
+        session = cookieOf(owner).get
+        group    <- bookClub(call, session)
+        managers <- get(session, "groups", group, "grants")
+        report   <- get(session, TestDb.Report.name, 1, "grants")
+        link     <- get(
+          session,
+          TestDb.Report.name,
+          1,
+          "invite-link",
+        )
+        // Groups are shared beside their other endpoints, not by their kind.
+        byName <- get(
+          session,
+          Resource.groupKind,
+          group,
+          "grants",
+        )
+        // A kind given a path of its own is served there, not by its name.
+        chosen   <- get(session, "documents", 1, "grants")
+        unchosen <- get(
+          session,
+          TestDb.Document.name,
+          1,
+          "grants",
+        )
+      yield
+        assertEquals(
+          read[List[Grant]](managers),
+          Right(List(Grant(
+            Resource.group(group),
+            Subject.User(read[User](owner).toOption.get.id),
+            Role.Owner,
+          ))),
+        )
+        assertEquals(
+          (report.body, link.body),
+          (
+            Left(Wording.english.resourceMissing(TestDb.Report.name)),
+            Left(Wording.english.resourceMissing(TestDb.Report.name)),
+          ),
+        )
+        assertEquals(byName.code, StatusCode.NotFound)
+        assertEquals(
+          (chosen.body, unchosen.code),
+          (
+            Left(Wording.english.resourceMissing(TestDb.Document.name)),
+            StatusCode.NotFound,
+          ),
         )
 
   test("following a link as a guest signs them in, and claiming keeps them"):
@@ -432,7 +491,22 @@ object EndpointsSuite:
         _ => DBIO.successful(None),
         guests = Some(auth),
       )
+      val sharing = SharingService(
+        LinkStore(TestDb.tables),
+        groups,
+        db,
+        groups.named,
+      )
       check(serve(
         served.api ++ GroupEndpoints(GroupService(groups), served).api ++
-          LinkEndpoints(links, served).api,
+          LinkEndpoints(links, served).api ++
+          SharingEndpoints(sharing, ResourceKind.Group, served).grants ++
+          SharingEndpoints(sharing, TestDb.Report, served).api ++
+          // A kind served beneath a path of the host's choosing.
+          SharingEndpoints(
+            sharing,
+            TestDb.Document,
+            served,
+            Some("documents"),
+          ).api,
       ))

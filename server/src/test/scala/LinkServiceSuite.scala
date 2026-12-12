@@ -48,7 +48,7 @@ class LinkServiceSuite extends CatsEffectSuite:
       for
         owner     <- world.signUp("owner")
         reader    <- world.signUp("reader")
-        code      <- world.share(owner, Role("admin"))
+        code      <- world.share(owner, TestDb.admin)
         previewed <- world.service.preview(reader, code)
         followed  <- world.service.follow(reader, code)
         held      <- world.roleOf(reader)
@@ -176,15 +176,11 @@ class LinkServiceSuite extends CatsEffectSuite:
   test("a link to a resource gone, or that nobody holds, leads nowhere"):
     served(): world =>
       for
-        owner  <- world.signUp("owner")
-        reader <- world.signUp("reader")
-        code   <- world.share(
-          owner,
-          Role.Viewer,
-          Resource("book", 404),
-        )
+        owner    <- world.signUp("owner")
+        reader   <- world.signUp("reader")
+        code     <- world.share(owner, Role.Viewer, TestDb.Book(404))
         followed <- world.service.follow(reader, code)
-        held     <- world.roleOf(reader, Resource("book", 404))
+        held     <- world.roleOf(reader, TestDb.Book(404))
         // Withdrawing every grant over a resource turns its link off.
         withdrawn <- world.share(owner, Role.Viewer)
         _         <- world.db.run(world.grants.revokeOver(book))
@@ -262,11 +258,7 @@ class LinkServiceSuite extends CatsEffectSuite:
         owner <- world.signUp("owner")
         code  <- world.share(owner, Role.Viewer)
         wrong = otherThan(code)
-        gone <- world.share(
-          owner,
-          Role.Viewer,
-          Resource("book", 404),
-        )
+        gone     <- world.share(owner, Role.Viewer, TestDb.Book(404))
         missing  <- world.service.welcome(wrong, "Reader")
         orphaned <- world.service.welcome(gone, "Reader")
         found    <- world.users.findByUsername("Reader")
@@ -324,9 +316,11 @@ class LinkServiceSuite extends CatsEffectSuite:
 
 object LinkServiceSuite:
 
-  private val book = Resource("book", 1)
+  private val book = TestDb.Book(1)
 
-  private val names = Map(book -> "Dune")
+  /** The name of each of the host's resources that exists. */
+  private def named(resource: Resource[?]): Option[String] =
+    Option.when(resource == book)("Dune")
 
   private def otherThan(code: String): String =
     if code == "aaaaa1" then "bbbbb1" else "aaaaa1"
@@ -350,7 +344,7 @@ object LinkServiceSuite:
       (
         creator: User,
         role: Role,
-        resource: Resource = book,
+        resource: Resource[?] = book,
       )
       : IO[String] = db.run(links.ensure(
       creator.id,
@@ -358,9 +352,10 @@ object LinkServiceSuite:
     ))
 
     /** The role the user holds over a resource by a grant of their own. */
-    def roleOf(user: User, resource: Resource = book): IO[Option[Role]] = grants
-      .over(resource)
-      .map(_.find(_.subject == Subject.User(user.id)).map(_.role))
+    def roleOf(user: User, resource: Resource[?] = book): IO[Option[Role]] =
+      grants
+        .over(resource)
+        .map(_.find(_.subject == Subject.User(user.id)).map(_.role))
 
   /** Runs a check over a fresh database, letting guests in by default. */
   private def served
@@ -383,7 +378,7 @@ object LinkServiceSuite:
           LinkStore(TestDb.tables),
           TestDb.groupStore(db),
           db,
-          resource => DBIO.successful(names.get(resource)),
+          resource => DBIO.successful(named(resource)),
           guesses = guesses,
           guests = Some(auth),
           strangerGuesses = strangerGuesses,

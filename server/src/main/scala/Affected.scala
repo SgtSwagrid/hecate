@@ -62,7 +62,7 @@ enum Affected:
     */
   case Grants
     (
-      resource: Resource,
+      resource: Resource[?],
       formerly: Set[Long] = Set.empty,
     )
 

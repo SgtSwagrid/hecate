@@ -290,7 +290,7 @@ class AffectedSuite extends CatsEffectSuite:
 
 object AffectedSuite:
 
-  private val book = Resource("book", 1)
+  private val book = TestDb.Book(1)
 
   private def invitations(told: List[Affected]): List[Affected.Invited] = told
     .collect { case invited: Affected.Invited => invited }

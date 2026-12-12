@@ -54,10 +54,10 @@ final case class PasswordSet
 final case class ManagedAccount
   (
     user: User,
-    actions: Set[Action],
+    actions: Set[Action[Action.Standard]],
     suspended: Boolean,
     temporaryPassword: Boolean,
-    managers: List[Permitted[NamedSubject]],
+    managers: List[Permitted[NamedSubject, Action.Standard]],
     invitations: List[Invitation] = List.empty,
   )
   derives Codec.AsObject

@@ -1,7 +1,10 @@
 package com.alecdorrington.hecate
 package client
 
-import com.alecdorrington.hecate.model.{Grant, InviteLink, Role, Subject}
+import com.alecdorrington.hecate.api.Protocol
+import com.alecdorrington.hecate.model.{
+  Grant, InviteLink, ResourceKind, Role, Subject,
+}
 import com.raquo.laminar.api.L.*
 import io.circe.{Decoder, Json}
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -14,8 +17,9 @@ import scala.concurrent.ExecutionContext.Implicits.global
   * @param auth
   *   The sign-in state, rechecked on a refusal.
   *
-  * @param segment
-  *   The path segment of the resource's kind, as in `/api/{segment}/{id}`.
+  * @param kind
+  *   The kind of the resource, whose endpoints are beneath
+  *   `/api/{segment}/{id}` ([[Protocol.sharingSegment]]).
   *
   * @param id
   *   The identifier of the resource.
@@ -26,15 +30,22 @@ import scala.concurrent.ExecutionContext.Implicits.global
   * @param linked
   *   Whether the resource has an invite link among these endpoints. A group's
   *   is kept with the group instead.
+  *
+  * @param segment
+  *   The path segment the kind's sharing is served beneath, if not the one
+  *   [[Protocol.sharingSegment]] names.
   */
 final class SharingState
   (
     auth: AuthState,
-    segment: String,
+    kind: ResourceKind[?],
     id: Long,
     reloads: EventStream[Unit] = EventStream.empty,
     linked: Boolean = true,
+    segment: Option[String] = None,
   ):
+
+  private val beneath = segment.getOrElse(Protocol.sharingSegment(kind))
 
   private val regrants = new EventBus[Unit]
 
@@ -135,9 +146,9 @@ final class SharingState
       failures.emit(outcome.left.toOption)
       reread.emit(())
 
-  private def base: String = s"/api/$segment/$id/grants"
+  private def base: String = s"/api/$beneath/$id/grants"
 
-  private def linkBase: String = s"/api/$segment/$id/invite-link"
+  private def linkBase: String = s"/api/$beneath/$id/invite-link"
 
 object SharingState:
 

@@ -54,7 +54,7 @@ enum Subject(val kind: String):
     * @return
     *   The resource, or `None` for the system, which nobody manages.
     */
-  def resource: Option[Resource] = this match
+  def resource: Option[Resource[Action.Standard]] = this match
     case User(id)  => Some(Resource.user(id))
     case Group(id) => Some(Resource.group(id))
     case System    => None

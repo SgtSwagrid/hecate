@@ -2,8 +2,8 @@ package com.alecdorrington.hecate
 package tapir
 
 import com.alecdorrington.hecate.model.{
-  AccountCreation, CreatedAccount, ManagedAccount, NamedSubject, Password,
-  PasswordSet, Permitted, User, UsernameChange,
+  AccountCreation, Action, CreatedAccount, ManagedAccount, NamedSubject,
+  Password, PasswordSet, Permitted, User, UsernameChange,
 }
 import com.alecdorrington.hecate.tapir.Schemas.given
 import sttp.tapir.*
@@ -12,9 +12,9 @@ import sttp.tapir.json.circe.*
 /**
   * Descriptions of the endpoints for accounts that others manage: an account is
   * a resource whose managers are shared through [[SharingApi]] (served as
-  * `SharingApi.of("accounts")`, its grants alone) as any resource's holders
-  * are. `view` sees an account, `edit` renames it, sets its password, suspends
-  * it and answers its invitations (through [[GroupApi.accept]] and
+  * `SharingApi.of(ResourceKind.User)`, its grants alone) as any resource's
+  * holders are. `view` sees an account, `edit` renames it, sets its password,
+  * suspends it and answers its invitations (through [[GroupApi.accept]] and
   * [[GroupApi.decline]]), and `delete` deletes it; its owners share it, and
   * release it by making its user its owner and withdrawing their own grants.
   * Nobody manages their own account here.
@@ -50,11 +50,15 @@ object AccountApi:
     * An endpoint that lists whoever manages the signed-in user's own account,
     * none for an account its user manages alone.
     */
-  val managers: AuthApi.Secured[Unit, List[Permitted[NamedSubject]]] = AuthApi
+  val managers
+    : AuthApi.Secured[
+      Unit,
+      List[Permitted[NamedSubject, Action.Standard]],
+    ] = AuthApi
     .secured
     .get
     .in("api" / "auth" / "managers")
-    .out(jsonBody[List[Permitted[NamedSubject]]])
+    .out(jsonBody[List[Permitted[NamedSubject, Action.Standard]]])
 
   /**
     * An endpoint that lists the passwords anyone else set for the signed-in

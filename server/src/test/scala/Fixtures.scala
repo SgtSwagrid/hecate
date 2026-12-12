@@ -67,7 +67,7 @@ object Fixtures:
   def grant
     (grants: GrantStore, db: TestDb)
     (
-      resource: Resource,
+      resource: Resource[?],
       subject: Subject,
       role: Role,
     )
