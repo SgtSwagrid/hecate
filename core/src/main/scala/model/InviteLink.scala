@@ -24,15 +24,15 @@ enum LinkTarget(val kind: String):
   case Joining(groupId: Long) extends LinkTarget(LinkTarget.groupKind)
 
   /**
-    * Access to a resource, granted to whoever follows the link.
+    * A role over a resource, granted to whoever follows the link.
     *
     * @param resource
     *   The resource.
     *
-    * @param access
-    *   The level of access granted. Never [[Access.Own]].
+    * @param role
+    *   The role granted, never one that shares anything.
     */
-  case Sharing(resource: Resource, access: Access)
+  case Sharing(resource: Resource, role: Role)
     extends LinkTarget(LinkTarget.resourceKind)
 
 object LinkTarget:
@@ -54,8 +54,8 @@ object LinkTarget:
             case `resourceKind` =>
               for
                 resource <- cursor.get[Resource]("resource")
-                access   <- cursor.get[Access]("access")
-              yield Sharing(resource, access)
+                role     <- cursor.get[Role]("role")
+              yield Sharing(resource, role)
             case other => Left(DecodingFailure(
                 s"Unknown kind of link target `$other`.",
                 cursor.history,
@@ -71,10 +71,10 @@ object LinkTarget:
     )
 
   private def fields(target: LinkTarget): List[(String, Json)] = target match
-    case Joining(groupId)          => List("groupId" -> groupId.asJson)
-    case Sharing(resource, access) => List(
+    case Joining(groupId)        => List("groupId" -> groupId.asJson)
+    case Sharing(resource, role) => List(
         "resource" -> resource.asJson,
-        "access"   -> access.asJson,
+        "role"     -> role.asJson,
       )
 
 /**
@@ -123,10 +123,10 @@ object InviteCode:
   * @param code
   *   The code the link is known by (see [[InviteCode]]).
   *
-  * @param access
-  *   The level of access following the link grants.
+  * @param role
+  *   The role following the link grants.
   */
-final case class InviteLink(code: String, access: Access) derives Codec.AsObject
+final case class InviteLink(code: String, role: Role) derives Codec.AsObject
 
 /**
   * Where an invite link leads, shown to whoever opens it before they choose

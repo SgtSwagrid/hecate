@@ -380,13 +380,13 @@ object EndpointsSuite:
 
     override def resourceMissing(kind: String): String = "Nicht gefunden."
 
-    override def notOwner(kind: String): String = "Nur Eigentümer."
+    override def mayNotShare(kind: String): String = "Nur Eigentümer."
 
     override def lastOwner(kind: String): String = "Letzter Eigentümer."
 
-    override val ownershipByLink: String = "Kein Eigentum per Link."
+    override val sharingByLink: String = "Kein Eigentum per Link."
 
-    override def principalMissing: String = "Niemand gefunden."
+    override def subjectMissing: String = "Niemand gefunden."
 
   /** German where a request asks for it, and English otherwise. */
   private val bilingual: Option[String] => Wording =
@@ -452,7 +452,7 @@ object EndpointsSuite:
     : IO[Unit] = TestDb
     .open("endpoints")
     .use: db =>
-      val groups = GroupStore(TestDb.tables, db)
+      val groups = TestDb.groupStore(db)
       val auth   = AuthService(
         UserStore(TestDb.tables, db),
         Fixtures.cheap.copy(guests = guests),
@@ -462,7 +462,6 @@ object EndpointsSuite:
       val links  = LinkService(
         LinkStore(TestDb.tables),
         groups,
-        GrantStore(TestDb.tables, db),
         db,
         _ => DBIO.successful(None),
         guests = Some(auth),

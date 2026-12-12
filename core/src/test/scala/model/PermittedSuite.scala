@@ -9,17 +9,19 @@ class PermittedSuite extends FunSuite:
   private val permitted = Permitted(
     Grant(
       Resource("document", 7),
-      Principal.Group(3),
-      Access.Own,
+      Subject.Group(3),
+      Role.Owner,
     ),
-    Access.Edit,
+    Set(Action.View, Action.Share(Action.Edit)),
   )
 
-  test("a permitted value is sent with the reader's access by code, and back"):
+  test("a permitted value is sent with the reader's actions by code, and back"):
     assertEquals(
-      permitted.asJson.hcursor.downField("access").as[String],
-      Right("edit"),
+      permitted.asJson.hcursor.downField("actions").as[Set[String]],
+      Right(Set("view", "share(edit)")),
     )
+    assert(permitted.may(Action.Share(Action.Edit)))
+    assert(!permitted.may(Action.Edit))
     assertEquals(
       permitted.asJson.as[Permitted[Grant]],
       Right(permitted),

@@ -9,17 +9,14 @@ class InviteeSuite extends FunSuite:
 
   test("an invitee is sent as its kind beside a username or an id"):
     assertEquals(
-      (Invitee.Person("ann"): Invitee).asJson.noSpaces,
-      """{"kind":"person","username":"ann"}""",
+      (Invitee.User("ann"): Invitee).asJson.noSpaces,
+      """{"kind":"user","username":"ann"}""",
     )
     assertEquals(
       (Invitee.Group(3): Invitee).asJson.noSpaces,
       """{"kind":"group","id":3}""",
     )
-    List[Invitee](
-      Invitee.Person("ann"),
-      Invitee.Group(3),
-    ).foreach(invitee =>
+    List[Invitee](Invitee.User("ann"), Invitee.Group(3)).foreach(invitee =>
       assertEquals(
         invitee.asJson.as[Invitee],
         Right(invitee),
@@ -30,7 +27,7 @@ class InviteeSuite extends FunSuite:
 
   test("an invitation's result is sent with its status's code"):
     val result = InviteResult(
-      Holder(Principal.Group(3), Some("Choir")),
+      NamedSubject(Subject.Group(3), Some("Choir")),
       InviteStatus.Joined,
     )
     assertEquals(

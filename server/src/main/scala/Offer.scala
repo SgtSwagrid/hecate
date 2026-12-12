@@ -1,27 +1,21 @@
 package com.alecdorrington.hecate
 package server
 
-import com.alecdorrington.hecate.model.{Holder, InviteResult, InviteStatus}
+import com.alecdorrington.hecate.model.InviteResult
 
 /**
-  * What inviting someone or a group to a group did.
+  * What inviting a user or a group to a group did.
   *
-  * @param invitee
-  *   The person or group invited, named as stored.
+  * @param result
+  *   Whom it invited, named as stored, and whether they were invited, joined at
+  *   once, or were a member already.
   *
   * @param invitation
   *   The identifier of the invitation sent, or `None` where none was: they were
   *   already invited or a member, or joined at once.
-  *
-  * @param status
-  *   Whether they were invited, joined at once, or were a member already.
   */
 final case class Offer
   (
-    invitee: Holder,
+    result: InviteResult,
     invitation: Option[Long],
-    status: InviteStatus,
-  ):
-
-  /** The result to tell the inviter. */
-  def result: InviteResult = InviteResult(invitee, status)
+  )

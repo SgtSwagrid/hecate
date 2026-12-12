@@ -38,20 +38,14 @@ final class SharingEndpoints
 
   /** The server endpoint for [[SharingApi.Endpoints.grant]]. */
   lazy val grant: ServerEndpoint[Any, IO] = auth.served(endpoints.grant)(user =>
-    (id, principal, level) =>
-      sharing.grant(
-        user,
-        Resource(kind, id),
-        principal,
-        level,
-      ),
+    (id, subject, level) =>
+      sharing.grant(user, Resource(kind, id), subject, level),
   )
 
   /** The server endpoint for [[SharingApi.Endpoints.revoke]]. */
-  lazy val revoke: ServerEndpoint[Any, IO] =
-    auth.served(endpoints.revoke)(user =>
-      (id, principal) => sharing.revoke(user, Resource(kind, id), principal),
-    )
+  lazy val revoke: ServerEndpoint[Any, IO] = auth.served(endpoints.revoke)(
+    user => (id, subject) => sharing.revoke(user, Resource(kind, id), subject),
+  )
 
   /** The server endpoint for [[SharingApi.Endpoints.link]]. */
   lazy val link: ServerEndpoint[Any, IO] = auth.served(endpoints.link)(user =>

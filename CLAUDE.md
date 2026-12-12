@@ -14,8 +14,8 @@ Keep it concise and actionable.
 This is Hecate, a Scala 3 library for user accounts, sign-in sessions, user groups that may be members of one another, and permissions,
 for full stack websites built on Slick, Cats Effect and Laminar, and optionally Tapir. It is still a prototype.
 
-- `core` (`com.alecdorrington.hecate`, JVM + JS) - the model (`User`, `Caller`, `Group`, `Principal`, `Access`,
-  `Grant`, `Resource`, `Permitted`, `Gated`, `AuthRefusal`), the wording of what the library says (`i18n/Wording`)
+- `core` (`com.alecdorrington.hecate`, JVM + JS) - the model (`User`, `Caller`, `Group`, `Subject`, `Action`,
+  `Role`, `ResourceKind`, `Grant`, `Resource`, `Permitted`, `Gated`, `AuthRefusal`), the wording of what the library says (`i18n/Wording`)
   and `api/Protocol`, what every server and client agree on whatever serves the requests: the cookies' names, and
   the bounds on the text a request carries.
 - `server` (`com.alecdorrington.hecate.server`) - password hashing, persistence and the services (`AuthService`,
@@ -27,7 +27,10 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   It opens no database but takes a `Transactor`; its tables are defined against a `JdbcProfile` passed to `AuthTables`
   rather than a fixed one, so identifiers go through the `prefix` parameter, never string literals; and it deletes
   nothing of the host's, taking instead a cascade hook run inside its own deletion transactions.
-  It creates its own tables (`AuthTables.createIfNotExists`) and has no migrations.
+  It creates its own tables (`AuthTables.createIfNotExists`), which also brings the tables of earlier
+  versions to the current shape by one-time upgrades, each recognising the old shape from the database's
+  metadata (or its rows) and safe to run again. A change to a table's shape or to stored values comes with
+  one such upgrade; there is no record of which have run, so add one once upgrades start depending on each other.
   Every row lock goes through `AuthTables.locked`, never `.forUpdate` itself: Slick's SQLite profile
   lacks the capability yet still writes `FOR UPDATE`, which SQLite refuses. `Passwords` is told every
   iteration count (`AuthPolicy.hashIterations`, for new hashes, rehashing and the decoy alike), and
@@ -36,59 +39,81 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   `Username.key` of the name, written by the table's own projection from `UserRow.username`, so every
   lookup by name filters on the key, never on `username`, and an update of the name updates both.
   A group is a resource (`Resource.group`, kind `Resource.groupKind`, reserved): grants over it decide
-  who manages it (`View` sees who is in it, `Edit` changes that and the group, `Own` deletes and shares
-  it), its creator first holding `Own`; there is no owner column, and below the level an action needs a
-  group is `GroupMissing`. `Principal.System` is a third principal, stored by its kind (never matched by
-  a name): `GroupStore` takes `operators` (email addresses), and a user whose *confirmed* address is
-  among them acts for it. `GroupStore.principalsOf` (the user, every enclosing group, and the system)
-  is the one place a user's principals are worked out, and `usersOf` the one place they are expanded
-  back; `Permissions` goes through both. The system's case passes a literal to `Principal`: an enum's
-  singleton case is made before its companion's strings are set, so `Principal.systemKind` would be
+  who manages it (`ResourceKind.Group`: `view` sees who is in it, `edit` changes that and the group,
+  `delete` deletes it), its creator first its `owner`; there is no owner column, and to anyone who may
+  not take the action asked a group is `GroupMissing`.
+  Grants are `(resource, subject, role)`. A `Role` is a name shared across kinds; each `ResourceKind`
+  (declared in code, registered with `GrantStore` at construction, which `require`s them sound) says
+  which roles it accepts and which `Action`s each means. Checks are `GrantStore.may(user, resource,
+  action)`/`actions`; nothing compares roles. Sharing is an action family: `Action.Share(a)` grants `a`,
+  `Share(Share(a))` grants that, `ShareAll(a)` is every depth (`Action.coveredBy`). A role may be granted
+  by whoever shares each of its actions (`ResourceKind.mayGrant`), withdrawn or replaced only by whoever
+  could have granted it, and an owner is a role sharing every named action at every depth
+  (`ResourceKind.owns`). An unaccepted role or unregistered kind confers nothing (`acceptedRow` in SQL,
+  `GrantStore.unaccepted` for the host's startup check), and role names `view`/`edit`/`own` are refused,
+  as `AuthTables.renameRoles` rewrites those former levels. Filters by action run in SQL as
+  `role inSet kind.rolesWith(action)`, which is sound because `coveredBy` checks one held action at a
+  time, so no union of roles covers what none covers alone. `Subject.System` is a third subject, stored by its kind (never matched by
+  a name): `Subjects` takes `operators` (email addresses), and a user whose *confirmed* address is
+  among them acts for it. `Subjects.subjectsOf` (the user, every enclosing group, and the system)
+  is the one place a user's subjects are worked out, and `usersOf` the one place they are expanded
+  back, with every walk over groups. `GrantStore` (given the `Subjects`) holds the grants and resolves
+  every user's access through both, and all grant logic lives there (owners, managers, hand-over,
+  sole ownership, addressing); `GroupStore` takes the `GrantStore`, and the services share it, so
+  that everything agrees on whom a user acts as. The system's case passes a literal to `Subject`: an enum's
+  singleton case is made before its companion's strings are set, so `Subject.systemKind` would be
   null there. Groups are joined by invitation (which records who sent it), by a request a manager
   admits (only of a group the asker can see: public, or within one they belong to), or by an
-  invite link. One group sits inside another only as its *member* (`group_member_groups`), of as
-  many groups as it likes; there is no parent: invited by a manager of the other (`inviteGroup`,
-  only a group the inviter can see, `group_group_invitations`), accepted by whoever may `Edit` it,
-  ended by either side's managers, or made in place (`GroupDetails.memberOf`, each needing `Edit`,
-  else `ParentGroupMissing`). Every walk upwards (`enclosure`, `climbs`) or downwards (`within`)
-  follows that one relation, so principals, grants, `membersWithin`, joinable groups and
+  invite link. Users and groups are members alike: one `group_members` table (`member_kind`,
+  `member_id`) and one `group_invitations` table (`invitee_kind`, `invitee_id`), and one code path
+  per operation (`invite`, `accept`, `decline`, `remove`), never a copy per kind. Consent for a
+  subject is `GroupStore.consentsFor`: the user is it, or may `Edit` its `Subject.resource` (their
+  account, or the group), so account managers answer and remove for the accounts they manage;
+  `remove` is allowed to the group's managers and to whoever consents for the member. A group is
+  a member of as many groups as it likes; there is no parent: invited by a manager of the other
+  (only a group the inviter can see), accepted by whoever may `Edit` it, ended by either side's
+  managers, or made in place (`GroupDetails.memberOf`, each needing `Edit`, else
+  `ParentGroupMissing`). Members and managers see member groups by name, never who is in them.
+  Every walk upwards (`enclosure`, `climbs`) or downwards (`within`)
+  follows that one relation, so subjects, grants, `membersWithin`, joinable groups and
   `Membership.enclosing` (outermost first, `GroupStore.above`) all read it. No group is ever within
   itself: every join first locks the member and every group enclosing the other
   (`lockEnclosing`, grown until stable), then checks (`ensureOutside`), which a concurrent ring
   of joins cannot slip past; such joins may deadlock, so `untangled` runs one the database rolled
-  back again (SQLSTATE class `40`). The `groups` table keeps the `parent_id` column of versions
-  that nested groups, written `NULL` and never read; `AuthTables.createIfNotExists` turns each
-  one left into a membership and clears it (`carryNestingOver`, idempotent). `invite` answers an
+  back again (SQLSTATE class `40`). Earlier shapes (`user_id` columns, `group_member_groups`,
+  `group_group_invitations`, `user_groups.parent_id`) are carried over by `createIfNotExists`
+  (`rebuild` sets a table aside as `<name>_earlier`, makes it anew and copies, each step
+  recognised again so that an interrupted upgrade finishes). `invite` answers an
   `Offer` with its `InviteStatus`; `LinkStore`/`LinkService` keep one link
   per group or resource, each a random `InviteCode` (six hexadecimal digits, any case, always one of 0-9; a stored code
   no longer valid counts as no link, and `ensure` replaces it), and a link
-  to a resource grants its level through `GrantStore.raise`, under the row lock the host's `resources` hook takes.
-  `SharingService` lets a resource's owners, a group's included (by the host's `access` hook, else stored grants), see and change who
-  holds it and manage its link, under the same lock: a resource is never left with nobody holding `Own`
-  (`SharingService.orphans`, checked inside the locked transaction), no link grants `Own`, and only a principal
-  the owner may address (`GroupStore.mayAddress`) is granted anything; a change to a group's grants is told as
-  `Affected.Groups` (`GroupStore.grantsChanged`), as members see its owners. Deleting a group (`Own`) deletes it alone:
+  to a resource grants its role through `GrantStore.raise` (which keeps what already covers it), under the row lock the host's `resources` hook takes.
+  `SharingService` lets whoever shares any of a resource's actions, a group's included (by the host's `access` hook, else stored grants), see and change who
+  holds it and manage its link, under the same lock: a resource is never left without an owner
+  (`SharingService.orphans`, checked inside the locked transaction), no link grants a role that shares (`SharingByLink`), and only a subject
+  the sharer may address (`GrantStore.mayAddress`) is granted anything; a change to a group's grants is told as
+  `Affected.Groups` (`GroupStore.grantsChanged`), as members see its owners. Deleting a group (`delete`) deletes it alone:
   each member group becomes a member of every group the deleted one was a member of (`lift`, over `GroupStore.bridged`,
-  which account deletion's several groups share), and the deleter is granted `Own` over whatever the deleted group alone
-  owned (`GroupStore.handOver`), so that rule holds there too. `GroupStore` takes the host's `resources` hook for it and extends it with groups as `GroupStore.named`, which the
+  which account deletion's several groups share), and the deleter is granted the highest owning role over whatever the deleted group alone
+  owned (`GrantStore.handOver`), so that rule holds there too. `GroupStore` takes the host's `resources` hook for it and extends it with groups as `GroupStore.named`, which the
   host passes to `LinkService` and `SharingService`. `GroupStore.delete` locks in the order sharing and account deletion
   do: the groups' resources (found unlocked first, and any found since once the groups are locked), the deleter's row,
   then the doomed group with every group it is a member of or holds (`lockAround`, grown until stable); sole ownership is
   read again under them, and a resource the hook no longer finds passes to nobody. An account takes the groups it alone
-  owns, and those only such groups own (`GroupStore.soleGroupsOf`); a group someone else owns too survives.
+  owns, and those only such groups own (`GrantStore.soleGroupsOf`); a group someone else owns too survives.
   An account is a resource too (`Resource.user`, kind `Resource.userKind`, reserved): grants over it decide
-  who *manages* it (`AccountService`, `AccountApi` at `/api/accounts`: `View` sees it, `Edit` renames it, sets
-  its password, suspends it and answers its invitations, `Own` deletes and releases it and shares it through
+  who *manages* it (`AccountService`, `AccountApi` at `/api/accounts`: `view` sees it, `edit` renames it, sets
+  its password, suspends it and answers its invitations, `delete` deletes and releases it, and an `owner` shares it through
   `SharingService`, served grants-only for kind `user`, which refuses invite links to accounts). Its own
-  user's powers come from being signed in, never from a grant: `Permissions` gives nobody access over their
-  own account (`ownAccount`, also leaving them out of `levels`, `accessible` and `holders`), `SharingService`
+  user's powers come from being signed in, never from a grant: `GrantStore` gives nobody access over their
+  own account (`ownAccount`, also leaving them out of `actionsOver`, `accessible` and `holders`), `SharingService`
   refuses a grant to a user over their own account, and the service refuses acting on oneself, all as
   `ManagingSelf`. A group is never granted anything over an account, nor owns one at creation
-  (`PrincipalMissing`), as each member would manage it. While managed, `AccountStore.deleteOwn` refuses the
+  (`SubjectMissing`), as each member would manage it. While managed, `AccountStore.deleteOwn` refuses the
   user (`AccountManaged`). `AccountService.deleteUnless` lets a host object to a manager's deletion, read under
-  the account's row lock before anything is written (`AccountStore.deleting`). Consent to join a
-  group may be given by whoever may change the person's account (`GroupStore.consentsFor`: `accept`,
-  `decline`, and `offer`, so inviting an account one manages joins it). Every account change locks the
+  the account's row lock before anything is written (`AccountStore.deleting`). Consent to join or
+  leave a group may be given by whoever may change the person's account (`GroupStore.consentsFor`:
+  `accept`, `decline`, `remove`, and `offer`, so inviting an account one manages joins it). Every account change locks the
   user's row first, the lock `GroupStore.named` takes for kind `user`. Creating accounts needs a group
   the caller may change, is refused to guests (`GuestAccount`) and past `AuthPolicy.accountsPerHour`
   (`AccountsCreatedRecently`, counted in memory only once the names are free, so that a corrected request
@@ -104,8 +129,7 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   `Protocol.replacementStatus` (403), and the user signs in through `AuthService.replacePassword` with a different
   password of their own. `UserStore.reset`, every path by which a user sets their own password, stamps the
   row replaced, and keeps it: whoever hands a password over can use it first, so its user always sees every
-  password set for them (`UserStore.passwordsSetFor`, `GET /api/auth/passwords-set`). Hecate adds tables but never changes existing ones, as
-  hosts pin its layout and it has no migrations.
+  password set for them (`UserStore.passwordsSetFor`, `GET /api/auth/passwords-set`).
   Email is off unless the host passes `AuthService` a `Mailing`: its `Mailer` (`Mailer.logged` for development, `smtp`'s
   `SmtpMailer`, or the host's own), the site's name, the pages the links lead to (built from the host's own base URL, never the `Host`
   header) and the wording the mail is written in. `users.email` holds an address only once the link sent to it
@@ -132,8 +156,8 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
 - `tapir` (`com.alecdorrington.hecate.tapir`, JVM + JS) - the Tapir endpoint descriptions (`AuthApi`, `GroupApi`,
   `LinkApi`, `SharingApi.of(segment)` per kind of resource), and `Schemas`, public so that a host's own
   endpoints carrying the model import them rather than derive their own (the hand-written codecs' shapes, as
-  `Principal`'s and `Gated`'s, are described only here), whose schemas bound text as `Protocol` does;
-  `Principals.path` is a principal in a path.
+  `Subject`'s and `Gated`'s, are described only here), whose schemas bound text as `Protocol` does;
+  `SubjectPaths.path` is a subject in a path.
 - `server-tapir` (`com.alecdorrington.hecate.server.tapir`) - the services served as those endpoints: `AuthEndpoints`
   (with `authenticate`, the security logic of every endpoint built on `AuthApi.secured`, and the wording every refusal
   is written in), `GroupEndpoints`, `LinkEndpoints` and `SharingEndpoints`. Only `tapir` and `server-tapir` depend on Tapir: keep it
@@ -170,14 +194,14 @@ change is committed, so that a host with a socket can tell them to read again. A
 (or to its link) concerns its managers, its members (who see one another) and that person; a change to the group itself concerns everyone who saw
 anything of it before or after (`GroupStore.surroundings`, asked before and after), and `Audience.Everyone`
 when it was or is public; a followed link, a share or a changed link of a resource is `Affected.Grants`, whose audience the host knows,
-with `formerly`, everyone the grants reached before, read under the resource's lock (`Permissions.holding`) and only
-when the change lowers or withdraws someone's access (`SharingService.takes`), else empty;
+with `formerly`, everyone the grants reached before, read under the resource's lock (`GrantStore.holding`) and only
+when the change takes an action from someone (`SharingService.takes`), else empty;
 signing out, a new password or codes and recovery are `Affected.Account`; deleting an account concerns
 everyone. The reports saying what happened are `Affected.Invited`, beside an invitation's `Affected.Groups`,
 for a host notifying the invitee (`GroupStore.invite` answers an `Offer` naming the invitation it made, if any),
 and `Affected.PasswordSet`, a password a manager set, for telling its user who did it. A change to accounts
 as their managers see them is `Affected.Accounts` (managers before and after, and the accounts' users),
-and a change to who is in a group also concerns whoever manages the person's account (`GroupStore.membersChanged`). A failure to work out an audience is reported, never failing the request. `Permissions.holders` is
+and a change to who is in a group also concerns whoever manages the person's account (`GroupStore.membersChanged`). A failure to work out an audience is reported, never failing the request. `GrantStore.holders` is
 the reverse of `access`: everyone a grant over a resource reaches. `AuthState.refresh` reads the account again
 without disturbing a user still signed in (`recheck` re-sets the user, which clears codes being shown).
 `/api/auth/me` answers an empty body when nobody is signed in (how `jsonBody[Option[_]]` sends `None`), which

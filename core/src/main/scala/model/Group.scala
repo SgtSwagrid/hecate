@@ -8,7 +8,7 @@ import io.circe.syntax.*
   * A named group of users. A group may itself be a member of other groups, to
   * any depth, and its members then belong to those through it. Who manages it
   * is decided by grants over it as a resource ([[Resource.group]]), its creator
-  * first holding [[Access.Own]].
+  * first its owner ([[Role.Owner]]).
   *
   * @param id
   *   The identifier of the group, assigned by the store.
@@ -54,42 +54,38 @@ final case class GroupDetails
 final case class GroupRename(name: String) derives Codec.AsObject
 
 /**
-  * A principal holding access, as it is shown to someone who may not be able to
+  * A subject holding access, as it is shown to someone who may not be able to
   * address it.
   *
-  * @param principal
+  * @param subject
   *   The user, group or system.
   *
   * @param name
   *   The user's username or the group's name, or `None` for the system, which
   *   the host names.
   */
-final case class Holder
-  (
-    principal: Principal,
-    name: Option[String],
-  )
+final case class NamedSubject(subject: Subject, name: Option[String])
   derives Codec.AsObject
 
 /**
-  * A group as someone who manages it sees it: anyone holding at least
-  * [[Access.View]] over it.
+  * A group as someone who manages it sees it: anyone who may take
+  * [[Action.View]] over it.
   *
   * @param group
   *   The group.
   *
-  * @param access
-  *   The access the reader holds over the group: [[Access.View]] to see who is
-  *   in it, [[Access.Edit]] to change that and the group itself, and
-  *   [[Access.Own]] to delete it and choose who manages it.
+  * @param actions
+  *   The actions the reader may take over the group: [[Action.View]] to see who
+  *   is in it, [[Action.Edit]] to change that and the group itself,
+  *   [[Action.Delete]] to delete it, and sharing to choose who manages it.
   *
   * @param members
-  *   The users directly in the group, sorted by username. Users only in its
-  *   member groups are not included.
+  *   The users and groups directly in the group: users by username, then groups
+  *   by name. Those only in its member groups are not included.
   *
   * @param invitees
-  *   The users invited who have not yet accepted, sorted by username. They are
-  *   not members.
+  *   The users and groups invited who have not yet accepted, in the same order.
+  *   They are not members.
   *
   * @param applicants
   *   The users who have asked to join and await an answer, sorted by username.
@@ -99,14 +95,6 @@ final case class Holder
   *   The code of the group's invite link, or `None` if it has none or the
   *   reader may not change who is in the group.
   *
-  * @param memberGroups
-  *   The groups directly in the group, sorted by name, whose members belong to
-  *   it through them. Their own members are not included.
-  *
-  * @param invitedGroups
-  *   The groups invited to be members of it that have not yet accepted, sorted
-  *   by name.
-  *
   * @param memberOf
   *   The groups it is directly a member of, sorted by name, which its members
   *   belong to through it.
@@ -114,13 +102,11 @@ final case class Holder
 final case class ManagedGroup
   (
     group: Group,
-    access: Access,
-    members: List[User],
-    invitees: List[User] = List.empty,
+    actions: Set[Action],
+    members: List[NamedSubject],
+    invitees: List[NamedSubject] = List.empty,
     applicants: List[User] = List.empty,
     inviteCode: Option[String] = None,
-    memberGroups: List[Group] = List.empty,
-    invitedGroups: List[Group] = List.empty,
     memberOf: List[Group] = List.empty,
   )
   derives Codec.AsObject
@@ -132,11 +118,11 @@ final case class ManagedGroup
   *   The group.
   *
   * @param owners
-  *   Whoever holds [[Access.Own]] over the group.
+  *   Whoever owns the group.
   *
   * @param members
-  *   The users directly in the group, the reader among them, sorted by
-  *   username.
+  *   The users and groups directly in the group, the reader among them: users
+  *   by username, then groups by name.
   *
   * @param enclosing
   *   The groups enclosing it, which it is a member of directly or through other
@@ -147,36 +133,17 @@ final case class ManagedGroup
 final case class Membership
   (
     group: Group,
-    owners: List[Holder],
-    members: List[User],
+    owners: List[NamedSubject],
+    members: List[NamedSubject],
     enclosing: List[Group] = List.empty,
   )
   derives Codec.AsObject
 
 /**
-  * A pending invitation to join a group, as the invited user sees it.
-  *
-  * @param id
-  *   The identifier of the invitation, assigned by the store.
-  *
-  * @param group
-  *   The group invited to.
-  *
-  * @param inviter
-  *   The user who sent the invitation, or `None` if their account is gone.
-  */
-final case class Invitation
-  (
-    id: Long,
-    group: Group,
-    inviter: Option[User],
-  )
-  derives Codec.AsObject
-
-/**
-  * A pending invitation for a group to become a member of another, as those who
-  * may change the invited group see it. Accepting makes the invited group's
-  * members, and those of every group within it, belong to the other through it.
+  * A pending invitation to join a group, as whoever may answer it sees it: the
+  * user invited, or anyone who may change the user's account or the group
+  * invited. Accepting a group's makes its members, and those of every group
+  * within it, belong to the other through it.
   *
   * @param id
   *   The identifier of the invitation, assigned by the store.
@@ -185,17 +152,18 @@ final case class Invitation
   *   The group invited to.
   *
   * @param invitee
-  *   The group invited.
+  *   The user or group invited.
   *
   * @param inviter
-  *   The user who sent the invitation, or `None` if their account is gone.
+  *   The user who sent the invitation: absent if their account is gone, and
+  *   withheld from a reader who may not be told.
   */
-final case class GroupInvitation
+final case class Invitation
   (
     id: Long,
     group: Group,
-    invitee: Group,
-    inviter: Option[User],
+    invitee: NamedSubject,
+    inviter: Gated[User],
   )
   derives Codec.AsObject
 
@@ -207,7 +175,7 @@ final case class GroupInvitation
   *   The group.
   *
   * @param owners
-  *   Whoever holds [[Access.Own]] over the group.
+  *   Whoever owns the group.
   *
   * @param requested
   *   Whether the user has already asked to join.
@@ -219,22 +187,22 @@ final case class GroupInvitation
 final case class JoinableGroup
   (
     group: Group,
-    owners: List[Holder],
+    owners: List[NamedSubject],
     requested: Boolean,
     memberOf: List[Group] = List.empty,
   )
   derives Codec.AsObject
 
-/** Whom to invite to a group: a person, or another group, as a member. */
+/** Whom to invite to a group: a user, or another group, as a member. */
 enum Invitee(val kind: String):
 
   /**
-    * A person, named by their username.
+    * A user, named by their username.
     *
     * @param username
-    *   The username of the person to invite.
+    *   The username of the user to invite.
     */
-  case Person(username: String) extends Invitee(Invitee.personKind)
+  case User(username: String) extends Invitee(Invitee.userKind)
 
   /**
     * A group, to become a member of the group invited to.
@@ -246,8 +214,8 @@ enum Invitee(val kind: String):
 
 object Invitee:
 
-  /** The sent name of the kind of an [[Invitee.Person]]. */
-  val personKind: String = "person"
+  /** The sent name of the kind of an [[Invitee.User]]. */
+  val userKind: String = "user"
 
   /** The sent name of the kind of an [[Invitee.Group]]. */
   val groupKind: String = "group"
@@ -258,15 +226,15 @@ object Invitee:
       Decoder[String]
         .at("kind")
         .flatMap:
-          case `personKind` => Decoder[String].at("username").map(Person(_))
-          case `groupKind`  => Decoder[Long].at("id").map(Group(_))
-          case other        =>
+          case `userKind`  => Decoder[String].at("username").map(User(_))
+          case `groupKind` => Decoder[Long].at("id").map(Group(_))
+          case other       =>
             Decoder.failedWithMessage(s"Unknown kind of invitee `$other`."),
       Encoder
         .AsObject
         .instance:
-          case Person(username) => JsonObject(
-              "kind"     -> personKind.asJson,
+          case User(username) => JsonObject(
+              "kind"     -> userKind.asJson,
               "username" -> username.asJson,
             )
           case Group(id) => JsonObject(
@@ -319,5 +287,9 @@ object InviteStatus:
   * @param status
   *   Whether they were invited, joined at once, or were a member already.
   */
-final case class InviteResult(invitee: Holder, status: InviteStatus)
+final case class InviteResult
+  (
+    invitee: NamedSubject,
+    status: InviteStatus,
+  )
   derives Codec.AsObject

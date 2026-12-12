@@ -1,13 +1,13 @@
 package com.alecdorrington.hecate
 package server
 
-import Fixtures.{enrol, refusal, register}
+import Fixtures.{enrol, named, refusal, register}
 import cats.effect.IO
 import cats.syntax.all.*
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  Access, Group, GroupDetails, GroupInvitation, InviteStatus, Principal,
-  Resource, User,
+  Action, Gated, Group, GroupDetails, Invitation, Invitee, InviteStatus,
+  ManagedGroup, NamedSubject, Resource, Role, Subject, User,
 }
 import munit.CatsEffectSuite
 
@@ -23,11 +23,16 @@ class MemberGroupsSuite extends CatsEffectSuite:
     .open(s"member-groups-$name")
     .use(db =>
       check(
-        GroupStore(TestDb.tables, db),
+        TestDb.groupStore(db),
         UserStore(TestDb.tables, db),
         db,
       ),
     )
+
+  /** The groups among a group's members. */
+  private def memberGroups(view: ManagedGroup): List[NamedSubject] = view
+    .members
+    .filter(_.subject.kind == Subject.groupKind)
 
   /** The invitation for one group to join another, as an answerer sees it. */
   private def invitationFor
@@ -36,9 +41,9 @@ class MemberGroupsSuite extends CatsEffectSuite:
       answerer: User,
       invitee: Long,
     )
-    : IO[GroupInvitation] = groups
-    .groupInvitations(answerer.id)
-    .map(_.find(_.invitee.id == invitee).get)
+    : IO[Invitation] = groups
+    .invitations(answerer.id)
+    .map(_.find(_.invitee.subject == Subject.Group(invitee)).get)
 
   test("a group joins another once its managers accept, and its members too"):
     withStores("accept"): (groups, users, _) =>
@@ -55,38 +60,56 @@ class MemberGroupsSuite extends CatsEffectSuite:
         )
         _ <- enrol(groups, captain, squad.id, player)
         // The lead may name Crew only once they can see it, here as a member.
-        hidden   <- refusal(groups.inviteGroup(lead.id, research.id, crew.id))
-        _        <- enrol(groups, captain, crew.id, lead)
-        offer    <- groups.inviteGroup(lead.id, research.id, crew.id)
-        again    <- groups.inviteGroup(lead.id, research.id, crew.id)
-        before   <- groups.enclosing(player.id)
-        theirs   <- groups.groupInvitations(captain.id)
-        others   <- groups.groupInvitations(stranger.id)
+        hidden <- refusal(groups.invite(
+          lead.id,
+          research.id,
+          Invitee.Group(crew.id),
+        ))
+        _     <- enrol(groups, captain, crew.id, lead)
+        offer <- groups.invite(
+          lead.id,
+          research.id,
+          Invitee.Group(crew.id),
+        )
+        again <- groups.invite(
+          lead.id,
+          research.id,
+          Invitee.Group(crew.id),
+        )
+        before   <- groups.grants.subjects.enclosing(player.id)
+        theirs   <- groups.invitations(captain.id)
+        others   <- groups.invitations(stranger.id)
         waiting  <- groups.managed(lead.id)
         sent     <- invitationFor(groups, captain, crew.id)
-        stolen   <- refusal(groups.acceptGroup(stranger.id, sent.id))
-        _        <- groups.acceptGroup(captain.id, sent.id)
-        after    <- groups.enclosing(player.id)
-        within   <- groups.membersWithin(Seq(research.id))
+        stolen   <- refusal(groups.accept(stranger.id, sent.id))
+        _        <- groups.accept(captain.id, sent.id)
+        after    <- groups.grants.subjects.enclosing(player.id)
+        within   <- groups.grants.subjects.membersWithin(Seq(research.id))
         leads    <- groups.managed(lead.id)
         captains <- groups.managed(captain.id)
-        left     <- groups.groupInvitations(captain.id)
+        left     <- groups.invitations(captain.id)
       yield
         assertEquals(hidden, Some(english.groupMissing))
-        assertEquals(offer.status, InviteStatus.Invited)
+        assertEquals(
+          offer.result.status,
+          InviteStatus.Invited,
+        )
         assert(offer.invitation.isDefined)
         // Inviting a group invited already sends nothing more.
-        assertEquals(again.status, InviteStatus.Invited)
+        assertEquals(
+          again.result.status,
+          InviteStatus.Invited,
+        )
         assertEquals(again.invitation, None)
         assertEquals(before.toSet, Set(crew.id, squad.id))
         assertEquals(
           theirs.map(invitation => (invitation.group.id, invitation.inviter)),
-          List((research.id, Some(lead))),
+          List((research.id, Gated.Shown(lead))),
         )
         assertEquals(others, Nil)
         assertEquals(
-          waiting.find(_.group.id == research.id).map(_.invitedGroups),
-          Some(List(Group(crew.id, "Crew"))),
+          waiting.find(_.group.id == research.id).map(_.invitees),
+          Some(List(NamedSubject(Subject.Group(crew.id), Some("Crew")))),
         )
         assertEquals(
           stolen,
@@ -103,8 +126,8 @@ class MemberGroupsSuite extends CatsEffectSuite:
         assertEquals(
           leads
             .find(_.group.id == research.id)
-            .map(view => (view.memberGroups.map(_.id), view.invitedGroups)),
-          Some((List(crew.id), Nil)),
+            .map(view => (view.members.map(_.subject), view.invitees)),
+          Some((List(Subject.Group(crew.id)), Nil)),
         )
         assertEquals(
           captains.find(_.group.id == crew.id).map(_.memberOf.map(_.id)),
@@ -120,22 +143,36 @@ class MemberGroupsSuite extends CatsEffectSuite:
         club   <- groups.create(owner.id, GroupDetails("Club"))
         choir  <- groups.create(owner.id, GroupDetails("Choir"))
         _      <- enrol(groups, owner, choir.id, member)
-        first  <- groups.inviteGroup(owner.id, club.id, choir.id)
-        again  <- groups.inviteGroup(owner.id, club.id, choir.id)
-        joined <- groups.enclosing(member.id)
+        first  <- groups.invite(
+          owner.id,
+          club.id,
+          Invitee.Group(choir.id),
+        )
+        again <- groups.invite(
+          owner.id,
+          club.id,
+          Invitee.Group(choir.id),
+        )
+        joined <- groups.grants.subjects.enclosing(member.id)
         shown  <- groups.memberships(member.id)
         views  <- groups.managed(owner.id)
       yield
-        assertEquals(first.status, InviteStatus.Joined)
+        assertEquals(
+          first.result.status,
+          InviteStatus.Joined,
+        )
         assertEquals(first.invitation, None)
-        assertEquals(again.status, InviteStatus.Member)
+        assertEquals(
+          again.result.status,
+          InviteStatus.Member,
+        )
         assertEquals(joined.toSet, Set(club.id, choir.id))
         assertEquals(
           shown.find(_.group.id == choir.id).map(_.enclosing.map(_.name)),
           Some(List("Club")),
         )
         assertEquals(
-          views.find(_.group.id == club.id).map(_.memberGroups.map(_.name)),
+          views.find(_.group.id == club.id).map(_.members.flatMap(_.name)),
           Some(List("Choir")),
         )
 
@@ -161,10 +198,10 @@ class MemberGroupsSuite extends CatsEffectSuite:
         )
         _        <- enrol(groups, owner, team.id, member)
         _        <- enrol(groups, owner, club.id, fellow)
-        reached  <- groups.enclosing(member.id)
+        reached  <- groups.grants.subjects.enclosing(member.id)
         shown    <- groups.memberships(member.id)
-        players  <- groups.membersWithin(Seq(club.id))
-        staff    <- groups.membersWithin(Seq(company.id))
+        players  <- groups.grants.subjects.membersWithin(Seq(club.id))
+        staff    <- groups.grants.subjects.membersWithin(Seq(company.id))
         offered  <- groups.joinable(fellow.id)
         managing <- groups.managed(owner.id)
       yield
@@ -196,7 +233,9 @@ class MemberGroupsSuite extends CatsEffectSuite:
           Some(List("Chess club", "Sales")),
         )
         assertEquals(
-          managing.find(_.group.id == club.id).map(_.memberGroups.map(_.id)),
+          managing
+            .find(_.group.id == club.id)
+            .map(memberGroups(_).map(_.subject.id)),
           Some(List(desk.id, team.id)),
         )
 
@@ -211,24 +250,48 @@ class MemberGroupsSuite extends CatsEffectSuite:
           GroupDetails("Inner", List(outer.id)),
         )
         loose  <- groups.create(owner.id, GroupDetails("Loose"))
-        itself <- refusal(groups.inviteGroup(owner.id, outer.id, outer.id))
-        direct <- refusal(groups.inviteGroup(owner.id, inner.id, outer.id))
-        _      <- groups.inviteGroup(owner.id, loose.id, outer.id)
-        round  <- refusal(groups.inviteGroup(owner.id, inner.id, loose.id))
+        itself <- refusal(groups.invite(
+          owner.id,
+          outer.id,
+          Invitee.Group(outer.id),
+        ))
+        direct <- refusal(groups.invite(
+          owner.id,
+          inner.id,
+          Invitee.Group(outer.id),
+        ))
+        _ <- groups.invite(
+          owner.id,
+          loose.id,
+          Invitee.Group(outer.id),
+        )
+        round <- refusal(groups.invite(
+          owner.id,
+          inner.id,
+          Invitee.Group(loose.id),
+        ))
         // An invitation sent while it would do no harm is refused once it
         // would, and stands.
         crew <- groups.create(captain.id, GroupDetails("Crew"))
         _    <- enrol(groups, captain, crew.id, owner)
         _    <- enrol(groups, owner, loose.id, captain)
-        _    <- groups.inviteGroup(owner.id, inner.id, crew.id)
-        _    <- groups.inviteGroup(captain.id, crew.id, loose.id)
+        _    <- groups.invite(
+          owner.id,
+          inner.id,
+          Invitee.Group(crew.id),
+        )
+        _ <- groups.invite(
+          captain.id,
+          crew.id,
+          Invitee.Group(loose.id),
+        )
         sent <- invitationFor(groups, captain, crew.id)
         _    <- groups
-          .groupInvitations(owner.id)
-          .map(_.find(_.invitee.id == loose.id).get)
-          .flatMap(theirs => groups.acceptGroup(owner.id, theirs.id))
-        late  <- refusal(groups.acceptGroup(captain.id, sent.id))
-        stood <- groups.groupInvitations(captain.id)
+          .invitations(owner.id)
+          .map(_.find(_.invitee.subject == Subject.Group(loose.id)).get)
+          .flatMap(theirs => groups.accept(owner.id, theirs.id))
+        late  <- refusal(groups.accept(captain.id, sent.id))
+        stood <- groups.invitations(captain.id)
       yield
         List(itself, direct, round, late).foreach(refused =>
           assertEquals(
@@ -256,7 +319,11 @@ class MemberGroupsSuite extends CatsEffectSuite:
               joined <- ring
                 .zip(ring.tail :+ ring.head)
                 .parTraverse((member, outer) =>
-                  refusal(groups.inviteGroup(owner.id, outer.id, member.id)),
+                  refusal(groups.invite(
+                    owner.id,
+                    outer.id,
+                    Invitee.Group(member.id),
+                  )),
                 )
               views <- groups.managed(owner.id)
             yield
@@ -284,27 +351,54 @@ class MemberGroupsSuite extends CatsEffectSuite:
         design   <- groups.create(lead.id, GroupDetails("Design"))
         crew     <- groups.create(captain.id, GroupDetails("Crew"))
         _        <- enrol(groups, captain, crew.id, lead)
-        _        <- groups.inviteGroup(lead.id, research.id, crew.id)
-        _        <- groups.inviteGroup(lead.id, design.id, crew.id)
-        sent     <- invitationFor(groups, captain, crew.id)
-        _        <- groups.acceptGroup(captain.id, sent.id)
-        refused  <-
-          refusal(groups.removeGroup(stranger.id, research.id, crew.id))
-        absent <- refusal(groups.removeGroup(stranger.id, 9999L, crew.id))
+        _        <- groups.invite(
+          lead.id,
+          research.id,
+          Invitee.Group(crew.id),
+        )
+        _ <- groups.invite(
+          lead.id,
+          design.id,
+          Invitee.Group(crew.id),
+        )
+        sent    <- invitationFor(groups, captain, crew.id)
+        _       <- groups.accept(captain.id, sent.id)
+        refused <- refusal(groups.remove(
+          stranger.id,
+          research.id,
+          Subject.Group(crew.id),
+        ))
+        absent <- refusal(groups.remove(
+          stranger.id,
+          9999L,
+          Subject.Group(crew.id),
+        ))
         // The captain takes Crew out of Research, and the lead withdraws Design's.
-        _       <- groups.removeGroup(captain.id, sent.group.id, crew.id)
-        _       <- groups.removeGroup(lead.id, design.id, crew.id)
+        _ <- groups.remove(
+          captain.id,
+          sent.group.id,
+          Subject.Group(crew.id),
+        )
+        _ <- groups.remove(
+          lead.id,
+          design.id,
+          Subject.Group(crew.id),
+        )
         emptied <- groups.managed(lead.id)
-        pending <- groups.groupInvitations(captain.id)
-        _       <- groups.inviteGroup(lead.id, research.id, crew.id)
-        _       <- groups.delete(lead.id, research.id)
-        gone    <- groups.groupInvitations(captain.id)
+        pending <- groups.invitations(captain.id)
+        _       <- groups.invite(
+          lead.id,
+          research.id,
+          Invitee.Group(crew.id),
+        )
+        _    <- groups.delete(lead.id, research.id)
+        gone <- groups.invitations(captain.id)
       yield
         // Another's group reads exactly like one that does not exist.
         assertEquals(refused, Some(english.groupMissing))
         assertEquals(refused, absent)
         assertEquals(
-          emptied.flatMap(group => group.memberGroups ++ group.invitedGroups),
+          emptied.flatMap(group => group.members ++ group.invitees),
           Nil,
         )
         assertEquals(pending, Nil)
@@ -333,10 +427,12 @@ class MemberGroupsSuite extends CatsEffectSuite:
         _       <- enrol(groups, owner, desk.id, member)
         _       <- groups.delete(owner.id, dept.id)
         views   <- groups.managed(owner.id)
-        reached <- groups.enclosing(member.id)
+        reached <- groups.grants.subjects.enclosing(member.id)
       yield
         assertEquals(
-          views.map(view => (view.group.name, view.memberGroups.map(_.name))),
+          views.map(view =>
+            (view.group.name, memberGroups(view).flatMap(_.name)),
+          ),
           List(
             ("Company", List("Front desk", "Retail")),
             ("Chess club", List("Front desk", "Retail")),
@@ -357,14 +453,18 @@ class MemberGroupsSuite extends CatsEffectSuite:
         club   <- groups.create(owner.id, GroupDetails("Club"))
         choir  <- groups.create(owner.id, GroupDetails("Choir"))
         _      <- enrol(groups, owner, choir.id, member)
-        _      <- groups.inviteGroup(owner.id, club.id, choir.id)
-        grants = GrantStore(TestDb.tables, db)
+        _      <- groups.invite(
+          owner.id,
+          club.id,
+          Invitee.Group(choir.id),
+        )
+        grants = TestDb.grantStore(db)
         _ <- Fixtures.grant(grants, db)(
           Resource("book", 1),
-          Principal.Group(club.id),
-          Access.View,
+          Subject.Group(club.id),
+          Role.Viewer,
         )
-        holders <- Permissions(groups, grants).holders(Resource("book", 1))
+        holders <- grants.holders(Resource("book", 1))
       yield assert(
         holders.contains(member.id),
         "the grant missed a member",

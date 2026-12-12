@@ -144,7 +144,7 @@ trait Wording:
     * @return
     *   A sentence naming the kind.
     */
-  def notOwner(kind: String): String
+  def mayNotShare(kind: String): String
 
   /**
     * Words the refusal of a change that would leave a resource with nobody
@@ -158,14 +158,14 @@ trait Wording:
     */
   def lastOwner(kind: String): String
 
-  /** The refusal of an invite link that would make whoever follows it an owner. */
-  val ownershipByLink: String
+  /** The refusal of an invite link that would let whoever follows it share. */
+  val sharingByLink: String
 
   /**
     * The refusal of a user or group that does not exist or cannot be addressed.
     * A `def`, so that a host may word it with phrases of its own.
     */
-  def principalMissing: String
+  def subjectMissing: String
 
   /** The refusal of an email address that is not valid. */
   val emailInvalid: String
@@ -544,10 +544,10 @@ trait Wording:
     case AuthRefusal.GroupInsideItself                => groupInsideItself
     case AuthRefusal.SoleOwner(count)                 => soleOwner(count)
     case AuthRefusal.ResourceMissing(kind)            => resourceMissing(kind)
-    case AuthRefusal.NotOwner(kind)                   => notOwner(kind)
+    case AuthRefusal.MayNotShare(kind)                => mayNotShare(kind)
     case AuthRefusal.LastOwner(kind)                  => lastOwner(kind)
-    case AuthRefusal.OwnershipByLink                  => ownershipByLink
-    case AuthRefusal.PrincipalMissing                 => principalMissing
+    case AuthRefusal.SharingByLink                    => sharingByLink
+    case AuthRefusal.SubjectMissing                   => subjectMissing
     case AuthRefusal.EmailInvalid                     => emailInvalid
     case AuthRefusal.EmailLinkMissing                 => emailLinkMissing
     case AuthRefusal.NoEmail                          => noEmail
@@ -628,16 +628,16 @@ object Wording:
 
     override def resourceMissing(kind: String): String = s"No such $kind."
 
-    override def notOwner(kind: String): String =
-      s"Only an owner of this $kind can share it."
+    override def mayNotShare(kind: String): String =
+      s"You can't share this $kind that way."
 
     override def lastOwner(kind: String): String =
       s"This $kind needs at least one owner."
 
-    override val ownershipByLink: String =
-      "An invite link can't make anyone an owner."
+    override val sharingByLink: String =
+      "An invite link can't let anyone share."
 
-    override def principalMissing: String = "No such person or group."
+    override def subjectMissing: String = "No such person or group."
 
     override val emailInvalid: String = "That isn't a valid email address."
 

@@ -1,7 +1,9 @@
 package com.alecdorrington.hecate
 package client
 
-import com.alecdorrington.hecate.model.{Access, ManagedGroup, Principal, User}
+import com.alecdorrington.hecate.model.{
+  Action, ManagedGroup, NamedSubject, Subject,
+}
 import com.raquo.laminar.api.L.*
 
 /**
@@ -23,29 +25,38 @@ final class Recipients(auth: AuthState, managed: GroupsState):
     */
   val groups: Signal[List[(ManagedGroup, Int)]] = managed
     .forest
-    .map(_.flatMap(_.outline()).filter(_._1.access.includes(Access.Edit)))
+    .map(_.flatMap(_.outline()).filter(_._1.actions(Action.Edit)))
 
   /**
     * The people the user may address: themselves first, then the accepted
     * members of the groups they may change.
     */
-  val people: Signal[List[User]] = auth
+  val people: Signal[List[NamedSubject]] = auth
     .user
     .combineWith(groups)
     .mapN((me, groups) =>
-      (me.toList ++ groups.flatMap(_._1.members.sortBy(_.username))).distinctBy(
-        _.id,
-      ),
+      (me
+        .toList
+        .map(user =>
+          NamedSubject(
+            Subject.User(user.id),
+            Some(user.username),
+          ),
+        ) ++ groups.flatMap(
+          _._1
+            .members
+            .filter(_.subject.kind == Subject.userKind)
+            .sortBy(_.name.getOrElse("")),
+        )).distinctBy(_.subject),
     )
 
   /** Whether the user may address the system, acting for it. */
   val system: Signal[Boolean] = managed.system
 
-  /** Everyone the user may address, as principals. */
-  val principals: Signal[Set[Principal]] = groups
+  /** Everyone the user may address, as subjects. */
+  val subjects: Signal[Set[Subject]] = groups
     .combineWith(people, system)
     .mapN((groups, people, system) =>
-      groups.map((view, _) => Principal.Group(view.group.id)).toSet ++
-        people.map(user => Principal.Person(user.id)) ++
-        Option.when(system)(Principal.System),
+      groups.map((view, _) => Subject.Group(view.group.id)).toSet ++
+        people.map(_.subject) ++ Option.when(system)(Subject.System),
     )

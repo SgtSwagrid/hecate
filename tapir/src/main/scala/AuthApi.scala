@@ -5,9 +5,9 @@ import com.alecdorrington.hecate.api.Protocol.{
   languageCookie, replacementStatus, sessionCookie,
 }
 import com.alecdorrington.hecate.model.{
-  AuthRules, Credentials, EmailChange, EmailConfirmation, EmailStatus,
-  PasswordChange, PasswordCheck, PasswordReplacement, PasswordReset,
-  PasswordResetRequest, Recovery, RecoveryCodes, User,
+  AuthRules, Credentials, EmailChange, EmailConfirmation, EmailStatus, Password,
+  PasswordChange, PasswordReplacement, PasswordReset, PasswordResetRequest,
+  Recovery, RecoveryCodes, User,
 }
 import com.alecdorrington.hecate.tapir.Schemas.given
 import sttp.model.StatusCode
@@ -152,10 +152,10 @@ object AuthApi:
     * password, invalidating every earlier code. The codes are returned only
     * this once.
     */
-  val generateRecoveryCodes: Secured[PasswordCheck, RecoveryCodes] = secured
+  val generateRecoveryCodes: Secured[Password, RecoveryCodes] = secured
     .post
     .in("api" / "auth" / "recovery-codes")
-    .in(jsonBody[PasswordCheck])
+    .in(jsonBody[Password])
     .out(jsonBody[RecoveryCodes])
 
   /** An endpoint that counts the signed-in user's unused recovery codes. */
@@ -205,10 +205,10 @@ object AuthApi:
     * An endpoint that deletes the signed-in user's account, given their
     * password, and clears the session cookie.
     */
-  val deleteAccount: Secured[PasswordCheck, CookieValueWithMeta] = secured
+  val deleteAccount: Secured[Password, CookieValueWithMeta] = secured
     .post
     .in("api" / "auth" / "account" / "delete")
-    .in(jsonBody[PasswordCheck])
+    .in(jsonBody[Password])
     .out(setCookie(sessionCookie))
 
   /**

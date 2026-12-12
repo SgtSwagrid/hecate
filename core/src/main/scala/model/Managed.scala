@@ -4,20 +4,6 @@ package model
 import io.circe.Codec
 
 /**
-  * Someone who manages an account: a principal holding a grant over it
-  * ([[Resource.user]]), and how far.
-  *
-  * @param holder
-  *   The user, group or system holding the grant, with its name.
-  *
-  * @param access
-  *   The access held: [[Access.View]] to see the account, [[Access.Edit]] to
-  *   rename it, set its password, suspend it and answer its invitations, and
-  *   [[Access.Own]] to delete it, release it and choose who manages it.
-  */
-final case class Manager(holder: Holder, access: Access) derives Codec.AsObject
-
-/**
   * A password someone other than its user set for their account, which its user
   * is always shown, so that nobody can set one unseen.
   *
@@ -41,14 +27,14 @@ final case class PasswordSet
   derives Codec.AsObject
 
 /**
-  * An account as someone who manages it sees it: anyone holding at least
-  * [[Access.View]] over it, never its own user.
+  * An account as someone who manages it sees it: anyone who may take
+  * [[Action.View]] over it, never its own user.
   *
   * @param user
   *   The account's user.
   *
-  * @param access
-  *   The access the reader holds over the account.
+  * @param actions
+  *   The actions the reader may take over the account.
   *
   * @param suspended
   *   Whether the account is suspended, so that nobody can sign in to it.
@@ -58,7 +44,8 @@ final case class PasswordSet
   *   choose their own, which they must before signing in.
   *
   * @param managers
-  *   Everyone holding a grant over the account, owners first.
+  *   Everyone holding a grant over the account, named, each with the actions it
+  *   allows, the highest role first.
   *
   * @param invitations
   *   The invitations to groups awaiting the account's answer, which anyone who
@@ -67,10 +54,10 @@ final case class PasswordSet
 final case class ManagedAccount
   (
     user: User,
-    access: Access,
+    actions: Set[Action],
     suspended: Boolean,
     temporaryPassword: Boolean,
-    managers: List[Manager],
+    managers: List[Permitted[NamedSubject]],
     invitations: List[Invitation] = List.empty,
   )
   derives Codec.AsObject
@@ -92,7 +79,7 @@ final case class NewAccount
   derives Codec.AsObject
 
 /**
-  * A request to create accounts that the signed-in user, or a principal they
+  * A request to create accounts that the signed-in user, or a subject they
   * name, manages.
   *
   * @param accounts
@@ -103,14 +90,14 @@ final case class NewAccount
   *   be able to change.
   *
   * @param owner
-  *   The principal to hold [[Access.Own]] over each account, which the
-  *   signed-in user must be able to address, or `None` for the signed-in user.
+  *   The subject to own each account ([[Role.Owner]]), which the signed-in user
+  *   must be able to address, or `None` for the signed-in user.
   */
 final case class AccountCreation
   (
     accounts: List[NewAccount],
     group: Long,
-    owner: Option[Principal] = None,
+    owner: Option[Subject] = None,
   )
   derives Codec.AsObject
 
@@ -134,11 +121,3 @@ final case class CreatedAccount(user: User, password: String)
   *   The username it is to sign in with.
   */
 final case class UsernameChange(username: String) derives Codec.AsObject
-
-/**
-  * A password set for an account by someone who manages it.
-  *
-  * @param password
-  *   The new password.
-  */
-final case class PasswordSetting(password: String) derives Codec.AsObject

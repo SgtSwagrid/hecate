@@ -1,12 +1,13 @@
 package com.alecdorrington.hecate
 package server
 
-import Fixtures.{enrol, grant, invitationTo, refusal, register}
+import Fixtures.{enrol, grant, invitationTo, named, refusal, register}
 import TestDb.tables.profile.api.*
 import cats.effect.IO
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  Access, AuthRefusal, GroupDetails, Holder, Principal, Resource, User,
+  Action, AuthRefusal, Gated, GroupDetails, Invitee, NamedSubject, Resource,
+  Role, Subject, User,
 }
 import munit.CatsEffectSuite
 
@@ -24,18 +25,28 @@ class OwnershipSuite extends CatsEffectSuite:
         team     <- groups.create(owner.id, GroupDetails("Team"))
         mine     <- groups.managed(owner.id)
         theirs   <- groups.managed(stranger.id)
-        refused  <- refusal(groups.invite(stranger.id, team.id, "owner"))
-        absent   <- refusal(groups.invite(stranger.id, 9999L, "owner"))
-        deleted  <- refusal(groups.delete(stranger.id, team.id))
-        nested   <- refusal(groups.create(
+        refused  <- refusal(groups.invite(
+          stranger.id,
+          team.id,
+          Invitee.User("owner"),
+        ))
+        absent <- refusal(groups.invite(
+          stranger.id,
+          9999L,
+          Invitee.User("owner"),
+        ))
+        deleted <- refusal(groups.delete(stranger.id, team.id))
+        nested  <- refusal(groups.create(
           stranger.id,
           GroupDetails("Inside", List(team.id)),
         ))
         kept <- groups.managed(owner.id)
       yield
         assertEquals(
-          mine.map(view => (view.group.id, view.access)),
-          List(team.id -> Access.Own),
+          mine.map(view =>
+            (view.group.id, TestDb.role(Resource.groupKind, view.actions)),
+          ),
+          List(team.id -> Role.Owner),
         )
         assertEquals(theirs, List.empty)
         // Another's group reads exactly like one that does not exist.
@@ -67,16 +78,26 @@ class OwnershipSuite extends CatsEffectSuite:
         _      <- groups.link(owner.id, team.id)
         _      <- give(
           Resource.group(team.id),
-          Principal.Person(viewer.id),
-          Access.View,
+          Subject.User(viewer.id),
+          Role.Viewer,
         )
         seen    <- groups.managed(viewer.id)
-        invited <- refusal(groups.invite(viewer.id, team.id, "owner"))
+        invited <- refusal(groups.invite(
+          viewer.id,
+          team.id,
+          Invitee.User("owner"),
+        ))
         renamed <- refusal(groups.rename(viewer.id, team.id, "Mine now"))
         deleted <- refusal(groups.delete(viewer.id, team.id))
       yield
-        assertEquals(seen.map(_.access), List(Access.View))
-        assertEquals(seen.flatMap(_.members), List(member))
+        assertEquals(
+          seen.map(view => TestDb.role(Resource.groupKind, view.actions)),
+          List(Role.Viewer),
+        )
+        assertEquals(
+          seen.flatMap(_.members),
+          List(named(member)),
+        )
         // A viewer may not hand out the link, which would let people in.
         assertEquals(seen.map(_.inviteCode), List(None))
         assertEquals(
@@ -102,10 +123,14 @@ class OwnershipSuite extends CatsEffectSuite:
         team   <- groups.create(owner.id, GroupDetails("Team"))
         _      <- give(
           Resource.group(team.id),
-          Principal.Person(editor.id),
-          Access.Edit,
+          Subject.User(editor.id),
+          Role.Editor,
         )
-        _       <- groups.invite(editor.id, team.id, member.username)
+        _ <- groups.invite(
+          editor.id,
+          team.id,
+          Invitee.User(member.username),
+        )
         invited <- invitationTo(groups, member, team.id)
         _       <- groups.accept(member.id, invited.id)
         _       <- groups.rename(editor.id, team.id, "Renamed")
@@ -113,16 +138,16 @@ class OwnershipSuite extends CatsEffectSuite:
         seen    <- groups.managed(owner.id)
         sent    <- groups.invitations(member.id)
         deleted <- refusal(groups.delete(editor.id, team.id))
-        mayAsk  <- groups.mayAddress(editor.id, Principal.Person(member.id))
+        mayAsk  <- groups.grants.mayAddress(editor.id, Subject.User(member.id))
       yield
         // An invitation says who sent it.
-        assertEquals(invited.inviter, Some(editor))
+        assertEquals(invited.inviter, Gated.Shown(editor))
         assertEquals(
           seen.map(_.group.name),
           List("Renamed"),
         )
         assertEquals(
-          seen.flatMap(_.members).map(_.id).sorted,
+          seen.flatMap(_.members).map(_.subject.id).sorted,
           List(editor.id, member.id).sorted,
         )
         assertEquals(sent, List.empty)
@@ -142,28 +167,22 @@ class OwnershipSuite extends CatsEffectSuite:
         team   <- groups.create(owner.id, GroupDetails("Team"))
         _      <- give(
           Resource.group(team.id),
-          Principal.Person(other.id),
-          Access.Own,
+          Subject.User(other.id),
+          Role.Owner,
         )
         _ <- give(
           Resource.group(team.id),
-          Principal.System,
-          Access.Own,
+          Subject.System,
+          Role.Owner,
         )
         _      <- enrol(groups, owner, team.id, member)
         joined <- groups.memberships(member.id)
       yield assertEquals(
         joined.map(_.owners),
         List(List(
-          Holder(Principal.System, None),
-          Holder(
-            Principal.Person(other.id),
-            Some("other"),
-          ),
-          Holder(
-            Principal.Person(owner.id),
-            Some("owner"),
-          ),
+          NamedSubject(Subject.System, None),
+          NamedSubject(Subject.User(other.id), Some("other")),
+          NamedSubject(Subject.User(owner.id), Some("owner")),
         )),
       )
 
@@ -178,14 +197,16 @@ class OwnershipSuite extends CatsEffectSuite:
         rota      <- groups.create(head.id, GroupDetails("Rota"))
         _         <- give(
           Resource.group(rota.id),
-          Principal.Group(staff.id),
-          Access.Own,
+          Subject.Group(staff.id),
+          Role.Owner,
         )
         seen <- groups.managed(colleague.id)
         _    <- groups.rename(colleague.id, rota.id, "Weekly rota")
       yield assertEquals(
-        seen.map(view => (view.group.id, view.access)),
-        List(rota.id -> Access.Own),
+        seen.map(view =>
+          (view.group.id, TestDb.role(Resource.groupKind, view.actions)),
+        ),
+        List(rota.id -> Role.Owner),
       )
 
   test("an account takes the groups it and its groups alone own, no others"):
@@ -202,23 +223,23 @@ class OwnershipSuite extends CatsEffectSuite:
         rota   <- groups.create(first.id, GroupDetails("Rota"))
         _      <- give(
           Resource.group(shared.id),
-          Principal.Person(second.id),
-          Access.Own,
+          Subject.User(second.id),
+          Role.Owner,
         )
         // Owned only by a group the account alone owns.
         _ <- give(
           Resource.group(panel.id),
-          Principal.Group(board.id),
-          Access.Own,
+          Subject.Group(board.id),
+          Role.Owner,
         )
-        _ <- db.run(grantsOf(panel.id, Principal.Person(first.id)).delete)
+        _ <- db.run(grantsOf(panel.id, Subject.User(first.id)).delete)
         // Owned by the system, for which the account acts as an operator.
         _ <- give(
           Resource.group(rota.id),
-          Principal.System,
-          Access.Own,
+          Subject.System,
+          Role.Owner,
         )
-        _        <- db.run(grantsOf(rota.id, Principal.Person(first.id)).delete)
+        _        <- db.run(grantsOf(rota.id, Subject.User(first.id)).delete)
         managing <- groups.managed(first.id)
         _        <- accounts.delete(first.id)
         left     <- groups.managed(second.id)
@@ -227,8 +248,10 @@ class OwnershipSuite extends CatsEffectSuite:
         held     <- grants.over(Resource.group(shared.id))
       yield
         assertEquals(
-          managing.find(_.group.id == rota.id).map(_.access),
-          Some(Access.Own),
+          managing
+            .find(_.group.id == rota.id)
+            .map(view => TestDb.role(Resource.groupKind, view.actions)),
+          Some(Role.Owner),
         )
         assertEquals(left.map(_.group.id), List(shared.id))
         assertEquals(gone, Map.empty)
@@ -237,8 +260,8 @@ class OwnershipSuite extends CatsEffectSuite:
           held,
           List(model.Grant(
             Resource.group(shared.id),
-            Principal.Person(second.id),
-            Access.Own,
+            Subject.User(second.id),
+            Role.Owner,
           )),
         )
 
@@ -255,8 +278,8 @@ class OwnershipSuite extends CatsEffectSuite:
         )
         _ <- give(
           Resource.group(middle.id),
-          Principal.Person(other.id),
-          Access.Edit,
+          Subject.User(other.id),
+          Role.Editor,
         )
         // Someone who may change the middle group creates their own inside it.
         theirs <- groups.create(
@@ -278,7 +301,7 @@ class OwnershipSuite extends CatsEffectSuite:
           List(theirs.id -> List(top.id)),
         )
         assertEquals(
-          kept.find(_.group.id == top.id).map(_.memberGroups.map(_.name)),
+          kept.find(_.group.id == top.id).map(_.members.flatMap(_.name)),
           Some(List("Ours", "Theirs")),
         )
 
@@ -294,18 +317,18 @@ class OwnershipSuite extends CatsEffectSuite:
         all    <- groups.create(head.id, GroupDetails("Everyone"))
         _      <- give(
           Resource.group(all.id),
-          Principal.Person(leader.id),
-          Access.Edit,
+          Subject.User(leader.id),
+          Role.Editor,
         )
         squad <- groups.create(
           leader.id,
           GroupDetails("Squad", List(all.id)),
         )
         _      <- enrol(groups, leader, squad.id, member)
-        found  <- groups.addressersOf(member.id)
-        nobody <- groups.addressersOf(head.id)
-        within <- groups.membersWithin(Seq(all.id))
-        none   <- groups.membersWithin(Seq.empty)
+        found  <- groups.grants.addressersOf(member.id)
+        nobody <- groups.grants.addressersOf(head.id)
+        within <- groups.grants.subjects.membersWithin(Seq(all.id))
+        none   <- groups.grants.subjects.membersWithin(Seq.empty)
       yield
         assertEquals(found, Set(head.id, leader.id))
         assertEquals(nobody, Set.empty)
@@ -325,38 +348,39 @@ class OwnershipSuite extends CatsEffectSuite:
         pending  <- register(users, "pending")
         _        <- confirm(operator, "ops@example.com")
         _        <- confirm(two, "two@example.com")
-        _        <- give(document, Principal.System, Access.Own)
-        acting   <- groups.principalsOf(operator.id)
-        others   <- groups.principalsOf(pending.id)
-        mayGive  <- groups.mayAddress(operator.id, Principal.System)
-        mayNot   <- groups.mayAddress(pending.id, Principal.System)
-        listed   <- groups.addressable(operator.id)
-        held     <- permissions.access(operator.id, document)
-        theirs   <- permissions.access(pending.id, document)
-        holders  <- permissions.holders(document)
+        _        <- give(document, Subject.System, Role.Owner)
+        acting   <- groups.grants.subjects.subjectsOf(operator.id)
+        others   <- groups.grants.subjects.subjectsOf(pending.id)
+        mayGive  <- groups.grants.mayAddress(operator.id, Subject.System)
+        mayNot   <- groups.grants.mayAddress(pending.id, Subject.System)
+        listed   <- groups.grants.addressable(operator.id)
+        held     <- grants
+          .actions(operator.id, document)
+          .map(TestDb.roleOf(document.kind, _))
+        theirs <- grants
+          .actions(pending.id, document)
+          .map(TestDb.roleOf(document.kind, _))
+        holders <- grants.holders(document)
       yield
         assertEquals(
           acting,
           List(
-            Principal.Person(operator.id),
-            Principal.System,
+            Subject.User(operator.id),
+            Subject.System,
           ),
         )
-        assertEquals(
-          others,
-          List(Principal.Person(pending.id)),
-        )
+        assertEquals(others, List(Subject.User(pending.id)))
         assert(mayGive)
         assert(!mayNot)
         assertEquals(
           listed.take(2),
           List(
-            Principal.Person(operator.id),
-            Principal.System,
+            Subject.User(operator.id),
+            Subject.System,
           ),
         )
         // Whatever the system holds, every operator holds.
-        assertEquals(held, Some(Access.Own))
+        assertEquals(held, Some(Role.Owner))
         assertEquals(theirs, None)
         assertEquals(holders, Set(operator.id, two.id))
 
@@ -369,29 +393,32 @@ object OwnershipSuite:
   /** The stores of one throwaway database. */
   private final class World(val db: TestDb, operators: Set[String]):
 
-    val users: UserStore   = UserStore(TestDb.tables, db)
-    val grants: GrantStore = GrantStore(TestDb.tables, db)
+    val users: UserStore = UserStore(TestDb.tables, db)
 
-    val groups: GroupStore =
-      GroupStore(TestDb.tables, db, operators = operators)
-    val permissions: Permissions = Permissions(groups, grants)
+    val grants: GrantStore = GrantStore(
+      TestDb.tables,
+      db,
+      Subjects(TestDb.tables, db, operators),
+      TestDb.kinds,
+    )
+
+    val groups: GroupStore = GroupStore(TestDb.tables, db, grants)
 
     val accounts: AccountStore = AccountStore(
       TestDb.tables,
       db,
       users,
       groups,
-      grants,
       _ => DBIO.unit,
     )
 
     def give
       (
         resource: Resource,
-        principal: Principal,
-        access: Access,
+        subject: Subject,
+        role: Role,
       )
-      : IO[Unit] = grant(grants, db)(resource, principal, access)
+      : IO[Unit] = grant(grants, db)(resource, subject, role)
 
     /** Marks an address as confirmed, as opening its mailed link would. */
     def confirm(user: User, address: String): IO[Unit] = db
@@ -405,12 +432,12 @@ object OwnershipSuite:
       )
       .void
 
-    def grantsOf(group: Long, principal: Principal) = TestDb
+    def grantsOf(group: Long, subject: Subject) = TestDb
       .tables
       .grants
       .filter(row =>
         row.resourceKind === Resource.groupKind && row.resourceId === group &&
-        row.principalKind === principal.kind && row.principalId === principal.id,
+        row.subjectKind === subject.kind && row.subjectId === subject.id,
       )
 
   private def withStores

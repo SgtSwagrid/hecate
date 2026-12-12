@@ -7,9 +7,9 @@ import cats.effect.syntax.all.*
 import cats.syntax.all.*
 import com.alecdorrington.hecate.api.Protocol
 import com.alecdorrington.hecate.model.{
-  Access, AccountCreation, AuthRefusal, CreatedAccount, Grant, ManagedAccount,
-  Manager, PasswordSet, PasswordSetting, Principal, Resource, User,
-  UsernameChange,
+  AccountCreation, Action, AuthRefusal, CreatedAccount, Gated, Grant,
+  ManagedAccount, NamedSubject, Password, PasswordSet, Permitted, Resource,
+  ResourceKind, Role, Subject, User, UsernameChange,
 }
 import java.security.SecureRandom
 import scala.util.{Failure, Success}
@@ -19,11 +19,11 @@ import slick.dbio.DBIO
   * A service for accounts their users do not manage alone: creating accounts
   * for others to use, and managing them. An account is a resource
   * ([[Resource.user]]), and grants over it decide who manages it, shared
-  * through [[SharingService]] as any resource's are: [[Access.View]] to see it,
-  * [[Access.Edit]] to rename it, set its password, suspend it and answer its
-  * invitations (see [[GroupStore.accept]]), and [[Access.Own]] to delete it,
-  * release it and choose who manages it. Below the level an action needs, an
-  * account is missing.
+  * through [[SharingService]] as any resource's are ([[ResourceKind.User]]):
+  * [[Action.View]] to see it, [[Action.Edit]] to rename it, set its password,
+  * suspend it and answer its invitations (see [[GroupStore.accept]]), and
+  * [[Action.Delete]] to delete or release it. To anyone who may not take the
+  * action asked for, an account is missing.
   *
   * Its user's own powers over it come from being signed in as it, never from a
   * grant, so nobody manages their own account through this service
@@ -45,10 +45,8 @@ import slick.dbio.DBIO
   *   The store of users.
   *
   * @param groups
-  *   The store of groups.
-  *
-  * @param grants
-  *   The store of grants.
+  *   The store of groups, whose grants ([[GroupStore.grants]]) this resolves
+  *   access through.
   *
   * @param accounts
   *   The store that deletes accounts, or `None` to refuse deletion, as for
@@ -70,18 +68,19 @@ final class AccountService
     db: Transactor,
     users: UserStore,
     groups: GroupStore,
-    grants: GrantStore,
     accounts: Option[AccountStore] = None,
     policy: AuthPolicy = AuthPolicy(),
     report: Throwable => IO[Unit] = error => Console[IO].printStackTrace(error),
     affected: Affected => IO[Unit] = _ => IO.unit,
   ):
 
+  // The grants groups are managed by, so that every check agrees on whom a
+  // user acts as, the system included.
+  private val grants = groups.grants
+
   import tables.profile.api.*
 
   private val failures = Failures(report)
-
-  private val permissions = Permissions(groups, grants)
 
   /**
     * The times, in milliseconds since the epoch, that each user lately had
@@ -97,8 +96,8 @@ final class AccountService
   private val checks = Ref.unsafe[IO, Map[Long, List[(Long, Int)]]](Map.empty)
 
   /**
-    * Lists the accounts a user manages, holding at least [[Access.View]] over
-    * them, never their own.
+    * Lists the accounts a user manages, those they may take [[Action.View]]
+    * over them, never their own.
     *
     * @param user
     *   The signed-in user.
@@ -108,19 +107,19 @@ final class AccountService
     */
   def list(user: User): Answer[List[ManagedAccount]] = failures.attempt(db.run(
     for
-      levels <- permissions.levelsAt(user.id, Resource.userKind)
-      ids = levels.keys.toSeq
+      held <- grants.actionsOverAt(user.id, Resource.userKind)
+      ids = held.keys.toSeq
       rows <- ifAny(ids)(Seq.empty[UserRow]): wanted =>
         tables.users.filter(_.id inSet wanted).sortBy(_.usernameKey).result
       suspended   <- users.suspendedAmong(ids)
       temporary   <- users.temporaryAmong(ids)
-      managers    <- groups.managersAt(Resource.userKind, ids, Access.View)
+      managers    <- grants.managersAt(Resource.userKind, ids, Action.View)
       invitations <- groups.invitationsOf(ids)
     yield rows
       .map(row =>
         ManagedAccount(
           row.toUser,
-          levels(row.id),
+          held(row.id),
           suspended(row.id),
           temporary(row.id),
           managers.getOrElse(row.id, List.empty),
@@ -128,8 +127,8 @@ final class AccountService
             .getOrElse(row.id, List.empty)
             .map(invitation =>
               // Who sent it is shown only to those who may answer it.
-              if levels(row.id).includes(Access.Edit) then invitation
-              else invitation.copy(inviter = None),
+              if Action.Edit.coveredBy(held(row.id)) then invitation
+              else invitation.copy(inviter = Gated.Withheld),
             ),
         ),
       )
@@ -146,15 +145,16 @@ final class AccountService
     *   An answer with the managers, owners first, or a refusal; none for an
     *   account its user manages alone.
     */
-  def managers(user: User): Answer[List[Manager]] = failures.attempt(db.run(
-    groups
-      .managersAt(
-        Resource.userKind,
-        Seq(user.id),
-        Access.View,
-      )
-      .map(_.getOrElse(user.id, List.empty)),
-  ))
+  def managers(user: User): Answer[List[Permitted[NamedSubject]]] = failures
+    .attempt(db.run(
+      grants
+        .managersAt(
+          Resource.userKind,
+          Seq(user.id),
+          Action.View,
+        )
+        .map(_.getOrElse(user.id, List.empty)),
+    ))
 
   /**
     * Lists the passwords anyone else set for a user's own account, newest
@@ -192,7 +192,7 @@ final class AccountService
   def create
     (user: User, creation: AccountCreation)
     : Answer[List[CreatedAccount]] =
-    val owner = creation.owner.getOrElse(Principal.Person(user.id))
+    val owner = creation.owner.getOrElse(Subject.User(user.id))
     failures
       .attemptRefusable(
         checked(
@@ -200,9 +200,7 @@ final class AccountService
           // An account managed by a group is managed by each of its members.
           creation
             .owner
-            .collect { case Principal.Group(_) =>
-              AuthRefusal.PrincipalMissing
-            },
+            .collect { case Subject.Group(_) => AuthRefusal.SubjectMissing },
           creationProblem(creation),
         )(
           // The names count before they are checked, as a refusal names
@@ -270,7 +268,7 @@ final class AccountService
           Option.when(username.isEmpty)(AuthRefusal.UsernameEmpty),
         )(
           db.run(
-              managing(user.id, account, Access.Edit)(
+              managing(user.id, account, Action.Edit)(
                 users.rename(account, username).map(_ => ()),
               ).transactionally.asTry,
             )
@@ -316,7 +314,7 @@ final class AccountService
     (
       user: User,
       account: Long,
-      setting: PasswordSetting,
+      setting: Password,
     )
     : Answer[Unit] = failures
     .attemptRefusable(checked(policy.passwordProblem(setting.password))(
@@ -328,7 +326,7 @@ final class AccountService
         .product(IO.realTime)
         .flatMap((hash, now) =>
           db.run(
-            managing(user.id, account, Access.Edit)(
+            managing(user.id, account, Action.Edit)(
               users.setPassword(account, hash, user.id, now.toMillis),
             ).transactionally,
           ),
@@ -366,7 +364,7 @@ final class AccountService
     )
     : Answer[Unit] = failures
     .attempt(db.run(
-      managing(user.id, account, Access.Edit)(users.suspend(account, suspended))
+      managing(user.id, account, Action.Edit)(users.suspend(account, suspended))
         .transactionally,
     ))
     .flatTap(done =>
@@ -390,10 +388,10 @@ final class AccountService
     */
   def release(user: User, account: Long): Answer[Unit] = failures
     .attempt(db.run(
-      managing(user.id, account, Access.Own)(
-        permissions
+      managing(user.id, account, Action.Delete)(
+        grants
           .holding(Resource.user(account))
-          .flatMap(formerly => groups.release(account).map(_ => formerly)),
+          .flatMap(formerly => grants.release(account).map(_ => formerly)),
       ).transactionally,
     ))
     .flatTap(
@@ -452,9 +450,9 @@ final class AccountService
     case None        => IO.pure(Left(AuthRefusal.NoAccountDeletion))
     case Some(store) => failures
         .attempt(db.run((for
-          formerly <- permissions.holding(Resource.user(account))
+          formerly <- grants.holding(Resource.user(account))
           objected <- store.deleting(account)(
-            permitted(user.id, account, Access.Own) >> objection,
+            permitted(user.id, account, Action.Delete) >> objection,
           )
         yield objected.toLeft(formerly)).transactionally))
         .flatTap(
@@ -469,31 +467,31 @@ final class AccountService
         .map(_.map(_.left.toOption))
 
   /**
-    * Runs a change to an account once the user is found to hold at least the
-    * given access over it, under its user's row lock.
+    * Runs a change to an account once the user is found to be let take an
+    * action over it, under its user's row lock.
     */
   private def managing[X]
-    (user: Long, account: Long, least: Access)
+    (user: Long, account: Long, action: Action)
     (change: DBIO[X])
     : DBIO[X] =
     for
       _      <- tables.lockUser(account)
-      _      <- permitted(user, account, least)
+      _      <- permitted(user, account, action)
       result <- change
     yield result
 
   /**
-    * Refuses unless the user holds at least the given access over another's
-    * account; below it, the account is missing.
+    * Refuses unless the user may take an action over another's account; to
+    * anyone else, the account is missing.
     */
-  private def permitted(user: Long, account: Long, least: Access): DBIO[Unit] =
+  private def permitted(user: Long, account: Long, action: Action): DBIO[Unit] =
     if user == account then DBIO.failed(AuthProblem(AuthRefusal.ManagingSelf))
     else
-      permissions
-        .accessAt(user, Resource.user(account))
-        .flatMap(level =>
+      grants
+        .mayAt(user, Resource.user(account), action)
+        .flatMap(allowed =>
           refuseUnless(
-            level.exists(_.includes(least)),
+            allowed,
             AuthRefusal.ResourceMissing(Resource.userKind),
           ),
         )
@@ -533,16 +531,18 @@ final class AccountService
     * stored.
     */
   private def mayCreate
-    (user: User, owner: Principal, group: Long)
+    (user: User, owner: Subject, group: Long)
     : IO[Option[AuthRefusal]] =
     for
-      addressable <- groups.mayAddress(user.id, owner)
-      changeable  <- permissions.access(user.id, Resource.group(group))
+      addressable <- grants.mayAddress(user.id, owner)
+      changeable  <- grants.may(
+        user.id,
+        Resource.group(group),
+        Action.Edit,
+      )
     yield Option
-      .unless(addressable)(AuthRefusal.PrincipalMissing)
-      .orElse(Option.unless(changeable.exists(_.includes(Access.Edit)))(
-        AuthRefusal.GroupMissing,
-      ))
+      .unless(addressable)(AuthRefusal.SubjectMissing)
+      .orElse(Option.unless(changeable)(AuthRefusal.GroupMissing))
 
   /** Refuses usernames already held, before anything is hashed. */
   private def taken(creation: AccountCreation): IO[Option[AuthRefusal]] = users
@@ -594,7 +594,7 @@ final class AccountService
   private def store
     (
       user: User,
-      owner: Principal,
+      owner: Subject,
       group: Long,
       made: List[(String, String)],
     )
@@ -612,15 +612,15 @@ final class AccountService
               user.id,
               now.toMillis,
             )
-            _ <- groups
+            _ <- grants
               .mayAddressAt(user.id, owner)
-              .flatMap(refuseUnless(_, AuthRefusal.PrincipalMissing))
+              .flatMap(refuseUnless(_, AuthRefusal.SubjectMissing))
             _ <- DBIO.seq(
               stored.map(created =>
                 grants.grant(Grant(
                   Resource.user(created.id),
                   owner,
-                  Access.Own,
+                  Role.Owner,
                 )),
               )*,
             )
@@ -643,13 +643,13 @@ final class AccountService
   /** Whom creating accounts concerns: their owners, and the group's members. */
   private def createdAffects
     (
-      owner: Principal,
+      owner: Subject,
       group: Long,
       created: Seq[Long],
     )
     : IO[List[Affected]] =
     for
-      owners <- db.run(groups.usersOf(Seq(owner)))
+      owners <- db.run(grants.subjects.usersOf(Seq(owner)))
       around <- groups.surroundings(Seq(group))
     yield List(
       Affected.Accounts(owners ++ created),
@@ -661,7 +661,7 @@ final class AccountService
 
   /** Whom a change to an account concerns: its managers, and its user. */
   private def accountAffects(account: Long): IO[List[Affected]] = db
-    .run(permissions.holding(Resource.user(account)))
+    .run(grants.holding(Resource.user(account)))
     .map(managers => List(Affected.Accounts(managers + account)))
 
   /** Tells the host whom a committed change concerns, reporting any failure. */

@@ -78,9 +78,11 @@ import slick.jdbc.H2Profile
 class MyDb(...) extends Transactor
 
 val tables = AuthTables(H2Profile) // Or any other JDBC profile.
+val grants = GrantStore(tables, db) // Whom each user acts as, and what that lets them do.
+val store  = GroupStore(tables, db, grants)
 val auth   = AuthService(UserStore(tables, db))
-val groups = GroupService(GroupStore(tables, db))
-val links  = LinkService(LinkStore(tables), GroupStore(tables, db), GrantStore(tables, db), db)
+val groups = GroupService(store)
+val links  = LinkService(LinkStore(tables), store, db)
 
 // On startup, alongside your own schema creation:
 db.run(tables.createIfNotExists)
@@ -95,6 +97,13 @@ val endpoints = served.api ++ GroupEndpoints(groups, served).api ++
 one database. Pass `prefix` if its tables need to sit in a namespace of their own.
 That prefix becomes part of the table names, so it must be a constant of your own choosing
 rather than anything a request carries.
+
+`createIfNotExists` also brings tables made by an earlier version to the current shape, once:
+each upgrade recognises the old shape from the database's metadata and leaves a table already
+upgraded alone. An upgrade may rename or rebuild the library's own tables, so stop every
+instance running the earlier version before starting the new one, and update any SQL or views
+of your own that read them. The release notes name each upgrade. On SQLite, upgrades that drop a
+column need SQLite 3.35 or later.
 
 The stores expect `READ COMMITTED` or stricter, and use `SELECT … FOR UPDATE` where the
 profile has it, to serialise the changes that no table constraint can (see *Groups* below).
@@ -121,8 +130,8 @@ myEndpoint
 ```
 
 An endpoint of your own that carries the library's model imports its Tapir schemas from
-`hecate-tapir`'s `Schemas.given`, rather than deriving its own, and names a principal in a path
-with `Principals.path` (`person/7`, `group/7`, `system/0`).
+`hecate-tapir`'s `Schemas.given`, rather than deriving its own, and names a subject in a path
+with `SubjectPaths.path` (`user/7`, `group/7`, `system/0`).
 
 ### Serving it without Tapir
 
@@ -205,19 +214,20 @@ Groups hold people and other groups: a group may be a *member* of any number of 
 to any depth (see *Groups as members* below), and that is the only way one group sits inside
 another. A group is itself a resource
 (`Resource.group(id)`, of the kind `Resource.groupKind`, which your own resources must not use),
-so who manages it is decided by grants over it, shared like any resource's (see *Sharing*):
-`View` sees who is in it, invited to it and asking to join (`GET /api/groups`, a `ManagedGroup`
-each, with the reader's access); `Edit` changes that and the group itself, its name, publicity
-and invite link, and invites groups into it; and `Own` also deletes it and chooses who manages
-it. Its creator first holds `Own`, and it may then be run by several people, by another group or
-by the system. A group someone may not act on at the level an action needs is reported to them as
-missing (`GroupMissing`). Its members see it, its owners (each a `Holder`: a user, a group by
+so who manages it is decided by grants over it, shared like any resource's (see *Sharing*), with
+the roles of `ResourceKind.Group`: a `viewer` may `view` it, seeing who is in it, invited to it
+and asking to join (`GET /api/groups`, a `ManagedGroup` each, with the actions the reader may
+take); an `editor` may also `edit` it, changing that and the group itself, its name, publicity
+and invite link, and inviting groups into it; and an `owner` may also `delete` it and share all
+of it. Its creator is first its `owner`, and it may then be run by several people, by another
+group or by the system. A group someone may not take the action asked for on is reported to
+them as missing (`GroupMissing`). Its members see it, its owners (each a `NamedSubject`: a user, a group by
 name, or the system) and one another (`GET /api/groups/mine`, a `Membership` each, naming every
 group it is within, outermost first, which they belong to through it, without their members), but not who
 is invited to it or asking to join; anyone else sees a group only by name, and only if they are invited to it or may ask
 to join it (see *Joining a group* below). Membership propagates *upwards*: a member of a
 group is effectively a member of every group that group is within, so anything addressed to a
-department also reaches the members of each team that is a member of it. `GroupStore.enclosing`
+department also reaches the members of each team that is a member of it. `Subjects.enclosing`
 returns exactly that set, and is the intended basis for "what may this user see?".
 
 Deleting a group deletes that group alone. Each group that was a member of it becomes a member of
@@ -229,14 +239,15 @@ cascade:
 GroupStore(
   tables,
   db,
-  principals =>
-    val groups = principals.collect { case Principal.Group(id) => id }
+  grants,
+  subjects =>
+    val groups = subjects.collect { case Subject.Group(id) => id }
     myTable.filter(_.groupId inSet groups).delete.map(_ => ()),
 )
 ```
 
-The cascade is handed `Principal`s rather than bare identifiers, because the same hook
-serves account deletion, where the principal is the user themselves; a user and a group
+The cascade is handed `Subject`s rather than bare identifiers, because the same hook
+serves account deletion, where the subject is the user themselves; a user and a group
 may share an identifier, so match on the kind you mean. It runs before the groups
 themselves are removed, so it may still join on them.
 
@@ -247,31 +258,34 @@ meanwhile. `GroupStore.named` is that hook with groups added: pass it, not your 
 `LinkService` and `SharingService`, so that groups are shared like everything else:
 
 ```scala
-val groups = GroupStore(tables, db, cascade, resources)
-LinkService(links, groups, grants, db, groups.named)
+val groups = GroupStore(tables, db, grants, cascade, resources)
+LinkService(links, groups, db, groups.named)
 ```
 
 ### The system
 
-`Principal.System` is a principal nobody signs in as. Name the people who act for it by their
+`Subject.System` is a subject nobody signs in as. Name the people who act for it by their
 email addresses, and anyone whose *confirmed* address is among them holds whatever is granted to
-it:
+it. They are given to `Subjects`, which works out whom each user acts as, and which every store
+and service then shares through the one `GrantStore`:
 
 ```scala
-GroupStore(tables, db, cascade, resources, operators = Set("ops@example.com"))
+val subjects = Subjects(tables, db, operators = Set("ops@example.com"))
+val grants   = GrantStore(tables, db, subjects)
+val groups   = GroupStore(tables, db, grants, cascade, resources)
 ```
 
 So something owned by the system belongs to every operator, and outlives any one of their
-accounts. `GroupStore.principalsOf(user)` lists whom a user acts as (themselves, every group
-enclosing them, and the system if they act for it), as `GET /api/principals` tells the client;
-`Permissions` resolves every grant against it. An operator may address the system, and so share
-their own things with it. Principals are told apart by their stored kind, never their names, so a
+accounts. `Subjects.subjectsOf(user)` lists whom a user acts as (themselves, every group
+enclosing them, and the system if they act for it), as `GET /api/subjects` tells the client;
+`GrantStore` resolves every grant against it. An operator may address the system, and so share
+their own things with it. Subjects are told apart by their stored kind, never their names, so a
 user or group called "System" is just that.
 
 ### Joining a group
 
 Nobody joins a group without consenting, and nobody joins one without the agreement of someone
-who may change it (a *manager*, holding `Edit`) either. Whichever side agrees first, the other
+who may change it (a *manager*, who may `edit` it) either. Whichever side agrees first, the other
 completes it:
 
 - **A manager** joins at once (`PUT /api/groups/{group}/membership`).
@@ -287,7 +301,9 @@ completes it:
 
 Asking to join a group you are invited to accepts the invitation, and inviting someone who
 has asked admits them, since both sides have then agreed. Declining either deletes it, and
-either side may ask again; leaving a group just ends the membership.
+either side may ask again. `DELETE /api/groups/{group}/members/{kind}/{id}` ends a membership,
+or withdraws an invitation or request: for the group's managers, and for the member themself,
+or whoever may change the member (the managers of a member group or of a person's account).
 
 Changes to who is in, invited to or asking to join a group lock that group's row first
 (`SELECT … FOR UPDATE`), so a double-clicked invite or two tabs accepting at once cannot
@@ -297,7 +313,7 @@ Inviting a username that does not exist is reported as such. That discloses whet
 account exists, and is a deliberate trade so that someone inviting a list of names knows
 which they typed wrongly.
 
-`POST /api/groups/{group}/invitations` takes an `Invitee` (a person by username, or a group by
+`POST /api/groups/{group}/invitations` takes an `Invitee` (a user by username, or a group by
 id) and answers an `InviteResult`: whom it invited, by name, and its `InviteStatus`, `Invited`
 (an invitation awaits them), `Joined` (in at once) or `Member` (already in, nothing changed), so
 that the inviter can be told which.
@@ -307,31 +323,31 @@ that the inviter can be told which.
 A group may be a *member* of other groups, and of as many as it likes: a team may be a member of
 its department and of a club as well. Its members, and those of every group within it, then
 belong to each of those groups through it. There is no other nesting: a group has no parent, only
-the groups it is a member of. A group joins as a person does, with both sides agreeing:
+the groups it is a member of. A group joins as a user does, through the same requests, with both
+sides agreeing:
 
 - A manager of the other group invites it (`Invitee.Group(id)`), naming only a group they can
   see: one they hold some access over, belong to, or may ask to join. Inviting a group they may
   change too joins it at once.
-- Anyone who may change the invited group (`Edit`) accepts or declines it
-  (`GET /api/group-invitations`, a `GroupInvitation` each, and `POST
-  /api/group-invitations/{id}/accept` or `/decline`).
-- The managers of either group may end it (`DELETE /api/groups/{group}/member-groups/{member}`),
+- Anyone who may change the invited group (`edit`) sees the invitation among their own
+  (`GET /api/invitations`, its `invitee` naming the group) and accepts or declines it.
+- The managers of either group may end it (`DELETE /api/groups/{group}/members/group/{id}`),
   which also withdraws a pending invitation.
 
 A group may also be made already in place: `GroupDetails.memberOf` names the groups a new group
 is a member of from the start, each of which its creator must be able to change
 (`ParentGroupMissing` otherwise).
 
-`ManagedGroup` lists a group's `memberGroups`, `invitedGroups` and the groups it is a member of
-(`memberOf`), all by name alone: the other group's managers see that the group is in theirs, not
-who is in it. No group is ever within itself, so an invitation that would put one inside itself,
+A group's `members` and `invitees` are `NamedSubject`s, users and groups alike, and
+`ManagedGroup` also lists the groups it is a member of (`memberOf`), each by name alone: the
+other group's managers and members see that the group is in theirs, not who is in it. No group is ever within itself, so an invitation that would put one inside itself,
 directly or through others, is refused (`GroupInsideItself`), also when it is accepted after the
 groups changed and when several are made at once. Deleting a group ends its memberships and
 invitations either way.
 
-Databases made by versions that nested groups through a `parent_id` column keep that column,
-unused: `AuthTables.createIfNotExists` turns each group's parent into a membership of it, once,
-and clears it.
+Databases made by versions that nested groups through a `parent_id` column, or that kept
+groups' memberships and invitations in tables of their own, are brought over by
+`AuthTables.createIfNotExists`: each parent becomes a membership, and the column is dropped.
 
 ### Invite links
 
@@ -352,7 +368,7 @@ A resource's owners manage its link through `SharingService` (see *Sharing* belo
 to something deleted meanwhile:
 
 ```scala
-LinkService(links, groups, grants, db, resources = {
+LinkService(links, groups, db, resources = {
   case Resource("document", id) => documents.filter(_.id === id).forUpdate.map(_.title).result.headOption
   case _                        => DBIO.successful(None)
 })
@@ -372,7 +388,7 @@ without a link that leads somewhere.
 
 ```scala
 val auth  = AuthService(users, AuthPolicy(guests = true))
-val links = LinkService(store, groups, grants, db, resources, guests = Some(auth))
+val links = LinkService(store, groups, db, resources, guests = Some(auth))
 ```
 
 A guest's username is the name they gave, numbered where somebody has it already (`Sam 2`,
@@ -483,19 +499,18 @@ which would otherwise be left owned by nobody; they must first pass it on or del
 host's cascade runs before that check, in the same transaction, so a resource it deletes with
 the account (one nobody else has any use for, say), grants and all, is no reason to refuse,
 and a refusal rolls the cascade back with everything else. Another
-owner means another principal holding `Own`: a group or the system counts, even a group with no members
+owner means another subject holding a role that owns the resource: a group or the system counts, even a group with no members
 left in it, so this guarantees that something still owns the resource rather than that
 somebody can still open it.
 It is off unless the host application passes an `AccountStore`:
 
 ```scala
-val groups   = GroupStore(tables, db, cascade)
-val grants   = GrantStore(tables, db)
-val accounts = AccountStore(tables, db, users, groups, grants, cascade)
+val groups   = GroupStore(tables, db, grants, cascade) // The one `grants` of your wiring.
+val accounts = AccountStore(tables, db, users, groups, cascade)
 val auth     = AuthService(users, accounts = Some(accounts))
 
 // One cascade for both: a deleted group, or a deleted user and the groups deleted with them.
-def cascade(principals: Seq[Principal]): DBIO[Unit] = ...
+def cascade(subjects: Seq[Subject]): DBIO[Unit] = ...
 ```
 
 Pass it only once the cascade removes everything of the host's that points at a user.
@@ -511,25 +526,28 @@ so that clients offer it only then.
 An organisation often runs its members' accounts itself: creates them, resets a forgotten
 password, suspends one, and deletes them when they leave. An account is therefore a resource too
 (`Resource.user(id)`, of the kind `Resource.userKind`, which your own resources must not use), and
-grants over it decide who *manages* it, as they decide who manages a group:
+grants over it decide who *manages* it, as they decide who manages a group, with the roles of
+`ResourceKind.User`:
 
-- `View` sees it in `GET /api/accounts` (a `ManagedAccount` each: the user, the reader's access,
-  whether it is suspended, everyone managing it, and the invitations awaiting it);
-- `Edit` renames it, sets a new password for it, suspends it or lifts its suspension, and accepts
-  or declines its invitations to groups (through the ordinary invitation endpoints);
-- `Own` also deletes it, *releases* it (withdraws every grant over it, so that its user alone
-  manages it again), and chooses who manages it, through `SharingService`, which makes
-  transferring it a matter of granting `Own` to someone and withdrawing your own.
+- a `viewer` may `view` it in `GET /api/accounts` (a `ManagedAccount` each: the user, the actions
+  the reader may take, whether it is suspended, everyone managing it, and the invitations
+  awaiting it);
+- an `editor` may also `edit` it: rename it, set a new password for it, suspend it or lift its
+  suspension, and accept or decline its invitations to groups (through the ordinary invitation
+  endpoints);
+- an `owner` may also `delete` it or *release* it (withdraw every grant over it, so that its
+  user alone manages it again), and share it through `SharingService`, which makes transferring
+  it a matter of making someone its `owner` and withdrawing your own grant.
 
 An account is managed exactly when someone holds a grant over it. Its user's own powers over it
 come from being signed in as it, never from a grant: a grant reaching them over their own account,
-even through a group, confers nothing (`Permissions` leaves it out), nobody may be granted
+even through a group, confers nothing (`GrantStore` leaves it out), nobody may be granted
 anything over their own account (`ManagingSelf`), and nobody manages their own account through
 these endpoints. Its user keeps their password their own, changing it with the old one as before,
 and sees who manages them (`GET /api/auth/managers`); but while it is managed, deleting it, like
 renaming it, is its managers' alone (`AccountManaged`). No grant lets a manager sign in as anyone
 or see their work. Only an account's own people manage it: a group is never granted anything over
-an account, nor owns one made for it, as each of its members would manage it (`PrincipalMissing`).
+an account, nor owns one made for it, as each of its members would manage it (`SubjectMissing`).
 
 Setting a password signs out every session of the account and ends every link sent it by email,
 but leaves its recovery codes, which are its user's; it is reported as `Affected.PasswordSet`, so
@@ -551,7 +569,7 @@ Suspensions and passwords set are the two tables this adds: `suspensions`, a row
 `POST /api/accounts` creates accounts in bulk, all or none, up to `Protocol.maxAccountsPerRequest`
 at once: each a username and, if you like, a password (one is generated otherwise, and every
 password is answered this once, never stored unhashed). They join at once a group the caller may
-change, and are owned by the caller, or by a principal the caller names and may address (a group
+change, and are owned by the caller, or by a subject the caller names and may address (a group
 of colleagues, say). A guest may create none, and nobody more in an hour than
 `AuthPolicy.accountsPerHour` (300 by default), and nobody may ask under more usernames in an hour
 than `AuthPolicy.namesCheckedPerHour` (1000), whether or not they are free, as a refusal names those
@@ -561,7 +579,7 @@ once too, as you agree for both sides. A username taken, or given twice, is refu
 (`UsernamesTaken`).
 
 ```scala
-val accountService = AccountService(tables, db, users, groups, grants, Some(accounts))
+val accountService = AccountService(tables, db, users, groups, Some(accounts))
 val accountEndpoints = AccountEndpoints(accountService, served).api ++
   SharingEndpoints(sharing, Resource.userKind, SharingApi.of("accounts"), served).grants
 ```
@@ -569,45 +587,85 @@ val accountEndpoints = AccountEndpoints(accountService, served).api ++
 Serve an account's grants alone: an invite link to an account would let anyone who follows it
 manage it, so `SharingService` refuses to make one.
 
-### Permissions
+### Grants
 
-A grant gives a `Principal` (a `Person`, a `Group` or the `System`) one level of `Access` over a
-`Resource`: `View`, `Edit` or `Own`, each including those below it. Resources are named in
-your application's terms, as a kind and an identifier, so the library never knows what they are.
+A grant gives a `Subject` (a `User`, a `Group` or the `System`) a `Role` over a `Resource`.
+Resources are named in your application's terms, as a kind and an identifier, so the library
+never knows what they are; but it knows each kind's *roles*, which you declare in code as a
+`ResourceKind` and register with the `GrantStore` when it is made. A role is a name used across
+kinds (`Role.Viewer`, `Role.Editor`, `Role.Owner`, or your own), and each kind says which roles it
+accepts and which of its *actions* each means there. Actions are named per kind (`Action.View`,
+`Action.Edit`, `Action.Delete`, or your own `Action.Named("comment")`), and sharing is an action
+too: `Action.Share(a)` lets its holder grant `a` to others, `Action.Share(Action.Share(a))` lets
+them grant that, and so on, while `Action.ShareAll(a)` is sharing `a` at every depth at once.
 
 ```scala
-val grants      = GrantStore(tables, db)
-val permissions = Permissions(groups, grants)
+// Viewers see, editors change, owners delete and share everything at any depth.
+val documents = ResourceKind.standard("document")
 
-// In the transaction that creates the thing, so that it is never left without an owner:
-grants.grant(Grant(Resource("document", id), Principal.Person(creator), Access.Own))
+// Or roles of your own, such as one that comments and passes that on.
+val comment  = Action.Named("comment")
+val reviewer = Role("reviewer")
+val essays = ResourceKind("essay", List(
+  Role.Viewer -> Set(Action.View),
+  reviewer    -> Set(Action.View, comment, Action.Share(Action.View), Action.Share(comment)),
+  Role.Owner  -> ResourceKind.standard("essay", comment).actionsOf(Role.Owner),
+))
 
-permissions.access(user, Resource("document", id))       // The highest access reaching the user.
-permissions.accessible(user, "document", Access.View) // Every document they may see.
+val grants = GrantStore(tables, db, Subjects(tables, db, operators), Seq(documents, essays))
+val groups = GroupStore(tables, db, grants, cascade)
 ```
 
-A grant to a group reaches every member of it and of every group within it, but never
-the other way round, and a grant to the system reaches every operator. `GrantStore`'s writes are returned as actions rather than run, so that
+The store refuses kinds that share a name (groups and accounts are registered already), name a
+role twice, have no role owning their resources, or name a role `view`, `edit` or `own`, which
+were levels of access before roles replaced them (the upgrade of the stored grants rewrites those
+as `viewer`, `editor` and `owner`). A grant of a role its kind does not accept, or over a kind not
+registered, confers nothing: `grant` and `raise` refuse to store one, and `grants.unaccepted`
+lists those stored already (say, of a role you have since removed), for you to check at startup.
+
+Use the one `GrantStore` your `GroupStore` was given (`groups.grants`): every service resolves
+access through it, so that all agree on whom each user acts as, the system included.
+
+```scala
+// In the transaction that creates the thing, so that it is never left without an owner:
+grants.grant(Grant(Resource("document", id), Subject.User(creator), Role.Owner))
+
+grants.actions(user, Resource("document", id))           // Every action the user may take.
+grants.may(user, Resource("document", id), Action.Edit)   // Whether they may change it.
+grants.accessible(user, "document", Action.View)          // Every document they may see.
+```
+
+A user may take the actions of every role reaching them. A grant to a group reaches every member
+of it and of every group within it, but never the other way round, and a grant to the system
+reaches every operator. `GrantStore`'s writes are returned as actions rather than run, so that
 they can join the transaction that creates or deletes the resource; lock the resource's own
 row before granting or revoking, as nothing else can.
 
-Two small types carry access to the client: `Permitted` pairs a value with the access its
-reader holds over it, and `Gated` marks one part of a resource as shown, absent, or
+Choose the resources you grant over as the units whose permissions vary on their own. A thing
+whose permissions follow another's (a chapter of a book, a comment on a document) is no resource
+of its own: check the actions over the thing it belongs to. Something said of a person about a
+resource (a task assigned to them) is a grant too, of a role meaning what that lets them do.
+
+Two small types carry access to the client: `Permitted` pairs a value with the actions its
+reader may take over it, and `Gated` marks one part of a resource as shown, absent, or
 withheld from this reader, which are never to be conflated.
 
 ### Sharing
 
-`SharingService` lets the owners of a resource see who holds it, grant access to anyone they may
-address (see *Whom a user may address*), withdraw it from anyone who holds it, and manage its invite
-link. Two rules hold throughout: a resource is never left with nobody holding `Own`, and no link
-grants `Own`, which only an owner naming someone confers. Each change locks the resource's row
-through the same `resources` hook as `LinkService`, so that two owners giving up ownership at once
-cannot each see the other still holding it; and deleting a group passes whatever it alone owned to
-whoever deleted it. Serve it once per kind of resource, beneath that kind's own path, and serve a
-group's grants alone, as its link is `GroupApi`'s:
+`SharingService` lets whoever may share a resource see who holds it and its invite link, and
+change them. They may grant a role whose every action they may share (`ResourceKind.mayGrant`) to
+anyone they may address (see *Whom a user may address*), and withdraw or replace a grant, or
+change the link, only if they could have granted the role it gives. Two rules hold throughout: a
+resource is never left without an owner, someone holding a role that shares every one of its
+kind's actions at any depth (`ResourceKind.owns`), and no link grants a role that lets anyone
+share. Each change locks the resource's row through the same `resources` hook as `LinkService`,
+so that two owners giving up ownership at once cannot each see the other still owning it; and
+deleting a group passes whatever it alone owned to whoever deleted it, as its highest owning
+role. Serve it once per kind of resource, beneath that kind's own path, and serve a group's grants
+alone, as its link is `GroupApi`'s:
 
 ```scala
-val sharing = SharingService(grants, LinkStore(tables), groups, db, groups.named)
+val sharing = SharingService(LinkStore(tables), groups, db, groups.named)
 
 val sharingEndpoints = SharingEndpoints(sharing, "document", SharingApi.of("documents"), served).api
 val groupManagers    = SharingEndpoints(sharing, Resource.groupKind, SharingApi.of("groups"), served).grants
@@ -615,13 +673,13 @@ val groupManagers    = SharingEndpoints(sharing, Resource.groupKind, SharingApi.
 
 A change to a group's grants is told as `Affected.Groups`, as its members see its owners.
 
-A resource someone may not see is reported to them as missing (`ResourceMissing`), and one they
-see but do not own as `NotOwner`. Only stored grants make an owner, but if your application
-derives access of its own, pass it as `access`, so that a resource its user may see is never
-reported to them as missing:
+A resource someone may do nothing to, or of a kind the store does not register, is reported to them
+as missing (`ResourceMissing`), and a change they may not make as `MayNotShare`. Only stored
+grants let anyone share, but if your application derives actions of its own, pass them as
+`access`, so that a resource its user may see is never reported to them as missing:
 
 ```scala
-SharingService(grants, links, groups, db, resources, access = Some(myAccess))
+SharingService(links, groups, db, resources, access = Some(myActions))
 ```
 
 ### Telling people what changed
@@ -635,8 +693,7 @@ asks again, through the endpoints that check what they may see, so telling them 
 GroupService(groups, affected = {
   case Affected.Groups(Audience.People(ids), _) => tellEach(ids)
   case Affected.Groups(Audience.Everyone, _)    => tellEveryone
-  case Affected.Invited(invitation, _, invitee) => alert(invitee, invitation)
-  case Affected.GroupInvited(invitation, _, _, answerers) =>
+  case Affected.Invited(invitation, _, _, answerers) =>
     answerers.foreach(alert(_, invitation))
   case Affected.Grants(resource, formerly)      => tellWhoeverSees(resource, formerly)
   case Affected.Account(user)                   => tellEach(Set(user))
@@ -646,8 +703,9 @@ GroupService(groups, affected = {
 `Affected.Invited` is the one report that says what happened: an invitation sent, beside the
 change to the group's members, for a host that tells people they were invited (with a
 notification, say). It is reported only when an invitation is made, never when inviting someone
-already invited or a member changes nothing, or enrols the inviter or an applicant at once.
-`Affected.GroupInvited` is its counterpart for a group invited, naming everyone who may answer it.
+already invited or a member changes nothing, or enrols the inviter or an applicant at once. It
+names the invitee, a user or a group, and everyone who may answer it: the user and whoever manages
+their account, or whoever may change the group.
 A change to a group's membership in another concerns everyone who sees anything of either, and
 everyone within the member group, who now belongs to the other or no longer does.
 
@@ -662,20 +720,20 @@ the accounts' own users; a change to who is in a group concerns whoever manages 
 account too. `Affected.PasswordSet` is the other report that says what happened: a password set
 for someone by a manager, for a host that tells them who did it.
 Sharing a resource, following its invite link or changing that link changes the grants over it: the
-host alone knows who may see it, `Permissions.holders` names everyone a grant over it reaches, and
+host alone knows who may see it, `GrantStore.holders` names everyone a grant over it reaches, and
 `formerly` names everyone the grants reached before, who may no longer see it, whenever the change
-lowered or withdrew someone's access (it is empty otherwise, as nobody lost anything). Signing out, a new password,
+took an action from someone (it is empty otherwise, as nobody lost anything). Signing out, a new password,
 email address or recovery codes, and a recovery concern the account's own sessions, which may be open elsewhere;
 deleting an account concerns everyone, as it leaves every group and grant it held.
 
 ### Whom a user may address
 
-`GroupStore.addressable(user)` lists the principals a user may give something to (a document,
-access): themselves, the system if they act for it, every group they may change (`Edit`), and
+`GrantStore.addressable(user)` lists the subjects a user may give something to (a document,
+access): themselves, the system if they act for it, every group they may change (`edit`), and
 every member of those groups. Invitees are excluded, as the relation must be one the recipient
-consented to and can end. `GroupStore.addressersOf(user)` is the reverse: whoever may change a
+consented to and can end. `GrantStore.addressersOf(user)` is the reverse: whoever may change a
 group the user belongs to, directly or through other groups.
-`GroupStore.mayAddress(user, principal)` answers the same question for one principal in
+`GrantStore.mayAddress(user, subject)` answers the same question for one subject in
 a single query.
 
 ## Client
@@ -790,7 +848,7 @@ rule of yours outweighs them, and their colours are Laminar Components' `--lc-*`
 | `POST`   | `/api/accounts/{account}/release`       | Stop managing an account.                 |
 | `DELETE` | `/api/accounts/{account}`               | Delete an account you manage.             |
 | `GET`    | `/api/groups`                           | List the groups you manage, and who is in them. |
-| `GET`    | `/api/principals`                       | List whom you act as.                     |
+| `GET`    | `/api/subjects`                         | List whom you act as.                     |
 | `GET`    | `/api/groups/mine`                      | List groups you are in, with members.     |
 | `GET`    | `/api/groups/joinable`                  | List the groups you may ask to join.      |
 | `POST`   | `/api/groups`                           | Create a group.                           |
@@ -801,25 +859,20 @@ rule of yours outweighs them, and their colours are Laminar Components' `--lc-*`
 | `POST`   | `/api/groups/{group}/invite-link`       | Replace a group's invite link.            |
 | `DELETE` | `/api/groups/{group}/invite-link`       | Turn off a group's invite link.           |
 | `POST`   | `/api/groups/{group}/invitations`       | Invite a user or a group.                 |
-| `DELETE` | `/api/groups/{group}/member-groups/{member}` | End a group's membership of another, or its invitation. |
-| `GET`    | `/api/group-invitations`                | List the invitations sent to groups you manage. |
-| `POST`   | `/api/group-invitations/{invitation}/accept`  | Accept an invitation for a group.   |
-| `POST`   | `/api/group-invitations/{invitation}/decline` | Decline an invitation for a group.  |
 | `PUT`    | `/api/groups/{group}/members/{member}`  | Admit someone who asked to join.          |
-| `DELETE` | `/api/groups/{group}/members/{member}`  | Remove a member, or cancel or decline.    |
+| `DELETE` | `/api/groups/{group}/members/{kind}/{id}` | Remove a member, leave, or cancel or decline. |
 | `PUT`    | `/api/groups/{group}/membership`        | Join a group you manage.                  |
-| `DELETE` | `/api/groups/{group}/membership`        | Leave a group yourself.                   |
 | `PUT`    | `/api/groups/{group}/request`           | Ask to join a group.                      |
 | `DELETE` | `/api/groups/{group}/request`           | Withdraw a request to join.               |
-| `GET`    | `/api/invitations`                      | List the invitations sent to you.         |
-| `POST`   | `/api/invitations/{invitation}/accept`  | Accept an invitation, yours or an account's you manage. |
+| `GET`    | `/api/invitations`                      | List the invitations you may answer.      |
+| `POST`   | `/api/invitations/{invitation}/accept`  | Accept an invitation, for yourself, an account or a group you manage. |
 | `POST`   | `/api/invitations/{invitation}/decline` | Decline an invitation, likewise.          |
 | `GET`    | `/api/invite-links/{code}`              | See where an invite link leads.           |
 | `POST`   | `/api/invite-links/{code}/follow`       | Follow an invite link.                    |
 | `POST`   | `/api/invite-links/{code}/welcome`      | Follow an invite link as a new guest.     |
 | `GET`    | `/api/{kind}/{id}/grants`              | List who holds a resource you own.        |
-| `PUT`    | `/api/{kind}/{id}/grants/{person|group|system}/{id}` | Grant someone access.   |
-| `DELETE` | `/api/{kind}/{id}/grants/{person|group|system}/{id}` | Withdraw someone's access. |
+| `PUT`    | `/api/{kind}/{id}/grants/{user|group|system}/{id}` | Grant someone access.   |
+| `DELETE` | `/api/{kind}/{id}/grants/{user|group|system}/{id}` | Withdraw someone's access. |
 | `GET`    | `/api/{kind}/{id}/invite-link`         | See a resource's invite link.             |
 | `PUT`    | `/api/{kind}/{id}/invite-link`         | Give a resource an invite link.           |
 | `POST`   | `/api/{kind}/{id}/invite-link`         | Replace a resource's invite link.         |

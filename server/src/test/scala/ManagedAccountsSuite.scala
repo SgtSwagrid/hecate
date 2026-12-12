@@ -4,10 +4,10 @@ package server
 import Fixtures.{cheap, enrol}
 import cats.effect.{IO, Ref}
 import com.alecdorrington.hecate.model.{
-  Access, AccountCreation, AuthRefusal, CreatedAccount, Credentials, Gated,
-  GroupDetails, Holder, Manager, NewAccount, PasswordChange,
-  PasswordReplacement, PasswordSet, PasswordSetting, Principal, Recovery,
-  Resource, User, UsernameChange,
+  AccountCreation, Action, AuthRefusal, CreatedAccount, Credentials, Gated,
+  GroupDetails, Invitee, NamedSubject, NewAccount, Password, PasswordChange,
+  PasswordReplacement, PasswordSet, Permitted, Recovery, Resource, ResourceKind,
+  Role, Subject, User, UsernameChange,
 }
 import munit.CatsEffectSuite
 import slick.dbio.DBIO
@@ -53,21 +53,20 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         // A generated password has room to spare over the policy's minimum.
         assert(created(0).password.length >= cheap.minPasswordLength)
         assertEquals(
-          listed.map(_.map(account => (account.user, account.access))),
-          Right(created.map(_.user -> Access.Own)),
+          listed.map(_.map(account =>
+            (account.user, TestDb.role(Resource.userKind, account.actions)),
+          )),
+          Right(created.map(_.user -> Role.Owner)),
         )
         assertEquals(
           listed.map(_.flatMap(_.managers)),
-          Right(List.fill(2)(Manager(
-            Holder(
-              Principal.Person(coach.id),
-              Some("coach"),
-            ),
-            Access.Own,
+          Right(List.fill(2)(Permitted(
+            NamedSubject(Subject.User(coach.id), Some("coach")),
+            ResourceKind.User.actionsOf(Role.Owner),
           ))),
         )
         assertEquals(
-          inside.flatMap(_.members).map(_.username).toSet,
+          inside.flatMap(_.members).flatMap(_.name).toSet,
           Set("Ada", "Ben"),
         )
         // Each must first choose a password of its own.
@@ -112,7 +111,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
           AccountCreation(
             List(NewAccount("Fay")),
             mine.id,
-            owner = Some(Principal.Person(stranger.id)),
+            owner = Some(Subject.User(stranger.id)),
           ),
         )
         short <- createIn(coach, NewAccount("Gus", Some("short")))
@@ -136,7 +135,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         assertEquals(
           owned,
-          Left(AuthRefusal.PrincipalMissing),
+          Left(AuthRefusal.SubjectMissing),
         )
         assertEquals(
           short,
@@ -232,11 +231,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
           "given-pass-1",
           "her-own-pass",
         )
-        _ <- service.setPassword(
-          coach,
-          ada.id,
-          PasswordSetting("given-pass-2"),
-        )
+        _ <- service.setPassword(coach, ada.id, Password("given-pass-2"))
         // Whoever signs in with it replaces it, and the record says so.
         _ <- replace(
           auth,
@@ -309,25 +304,25 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         shared <- sharing.grant(
           coach,
           Resource.user(ada.id),
-          Principal.Group(staff.id),
-          Access.Edit,
+          Subject.Group(staff.id),
+          Role.Editor,
         )
         owned <- service.create(
           coach,
           AccountCreation(
             List(NewAccount("Ben")),
             staff.id,
-            Some(Principal.Group(staff.id)),
+            Some(Subject.Group(staff.id)),
           ),
         )
       yield
         assertEquals(
           shared,
-          Left(AuthRefusal.PrincipalMissing),
+          Left(AuthRefusal.SubjectMissing),
         )
         assertEquals(
           owned,
-          Left(AuthRefusal.PrincipalMissing),
+          Left(AuthRefusal.SubjectMissing),
         )
 
   test("an editor renames and sets passwords; a viewer or stranger cannot"):
@@ -342,7 +337,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         _ <- grant(
           Resource.user(ada.id),
           helper,
-          Access.View,
+          Role.Viewer,
         )
         session <- replace(
           auth,
@@ -359,15 +354,11 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         clash   <- service.rename(coach, ada.id, UsernameChange("HELPER"))
         renamed <- service.rename(coach, ada.id, UsernameChange("Ada L"))
         _       <- reported
-        set     <- service.setPassword(
-          coach,
-          ada.id,
-          PasswordSetting("new-secret"),
-        )
-        told   <- reported
-        ended  <- auth.current(Some(session.get))
-        theirs <- auth.signIn(Credentials("ada l", "new-secret"))
-        reused <- auth.replacePassword(
+        set     <- service.setPassword(coach, ada.id, Password("new-secret"))
+        told    <- reported
+        ended   <- auth.current(Some(session.get))
+        theirs  <- auth.signIn(Credentials("ada l", "new-secret"))
+        reused  <- auth.replacePassword(
           PasswordReplacement("ada l", "new-secret", "new-secret"),
         )
         again <- replace(
@@ -470,11 +461,11 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         _ <- grant(
           Resource.user(ada.id),
           viewer,
-          Access.View,
+          Role.Viewer,
         )
         club   <- groups.create(other.id, GroupDetails("Club"))
         mine   <- groups.create(coach.id, GroupDetails("Mine"))
-        _      <- groups.invite(other.id, club.id, "Ada")
+        _      <- groups.invite(other.id, club.id, Invitee.User("Ada"))
         listed <- service.list(coach)
         seen   <- service.list(viewer)
         waiting = listed.toOption.get.head.invitations
@@ -483,9 +474,15 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         taken   <- groupService.accept(coach, waiting.head.id)
         told    <- reported
         // Inviting an account one may change into a group one may change joins.
-        _       <- groups.invite(coach.id, mine.id, "Ada")
+        _       <- groups.invite(coach.id, mine.id, Invitee.User("Ada"))
         joined  <- groups.memberships(ada.id)
         pending <- groups.invitations(ada.id)
+        // Whoever may change the account takes it out of a group, too.
+        barred <- groupService.remove(stranger, club.id, Subject.User(ada.id))
+        // Seeing the account is not enough to take it out.
+        viewed <- groupService.remove(viewer, club.id, Subject.User(ada.id))
+        out    <- groupService.remove(coach, club.id, Subject.User(ada.id))
+        left   <- groups.memberships(ada.id)
       yield
         assertEquals(
           waiting.map(_.group.name),
@@ -493,12 +490,12 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         assertEquals(
           waiting.map(_.inviter),
-          List(Some(other)),
+          List(Gated.Shown(other)),
         )
         // Who sent it is the answerers' alone.
         assertEquals(
           seen.map(_.flatMap(_.invitations.map(_.inviter))),
-          Right(List(None)),
+          Right(List(Gated.Withheld)),
         )
         assertEquals(
           refused,
@@ -512,6 +509,13 @@ class ManagedAccountsSuite extends CatsEffectSuite:
           Set("Team of coach", "Club", "Mine"),
         )
         assertEquals(pending, List.empty)
+        assertEquals(barred, Left(AuthRefusal.GroupMissing))
+        assertEquals(viewed, Left(AuthRefusal.GroupMissing))
+        assertEquals(out, Right(()))
+        assertEquals(
+          left.map(_.group.name).toSet,
+          Set("Team of coach", "Mine"),
+        )
 
   test("the person keeps their password, but deletion is the managers'"):
     served("own"): world =>
@@ -527,7 +531,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         _ <- grant(
           Resource.user(ada.id),
           helper,
-          Access.Edit,
+          Role.Editor,
         )
         changed <- auth.changePassword(
           ada,
@@ -546,12 +550,15 @@ class ManagedAccountsSuite extends CatsEffectSuite:
           Left(AuthRefusal.AccountManaged),
         )
         assertEquals(
-          managers.map(
-            _.map(manager => (manager.holder.principal, manager.access)),
-          ),
+          managers.map(_.map(manager =>
+            (
+              manager.value.subject,
+              TestDb.role(Resource.userKind, manager.actions),
+            ),
+          )),
           Right(List(
-            Principal.Person(coach.id)  -> Access.Own,
-            Principal.Person(helper.id) -> Access.Edit,
+            Subject.User(coach.id)  -> Role.Owner,
+            Subject.User(helper.id) -> Role.Editor,
           )),
         )
         assertEquals(
@@ -590,27 +597,31 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         _      <- groups.join(coach.id, staff.id)
         _      <- grant(
           Resource.user(member.id),
-          Principal.Group(staff.id),
-          Access.Own,
+          Subject.Group(staff.id),
+          Role.Owner,
         )
-        own      <- permissions.access(member.id, Resource.user(member.id))
-        theirs   <- permissions.access(coach.id, Resource.user(member.id))
+        own <- grants
+          .actions(member.id, Resource.user(member.id))
+          .map(TestDb.roleOf(Resource.user(member.id).kind, _))
+        theirs <- grants
+          .actions(coach.id, Resource.user(member.id))
+          .map(TestDb.roleOf(Resource.user(member.id).kind, _))
         listed   <- service.list(member)
         selfEdit <- service.suspend(member, member.id, true)
         selfMade <- sharing.grant(
           coach,
           Resource.user(coach.id),
-          Principal.Person(coach.id),
-          Access.Own,
+          Subject.User(coach.id),
+          Role.Owner,
         )
         linked <- sharing.setLink(
           member,
           Resource.user(coach.id),
-          Access.View,
+          Role.Viewer,
         )
       yield
         assertEquals(own, None)
-        assertEquals(theirs, Some(Access.Own))
+        assertEquals(theirs, Some(Role.Owner))
         assertEquals(listed, Right(List.empty))
         assertEquals(
           selfEdit,
@@ -639,15 +650,11 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         _ <- sharing.grant(
           coach,
           account,
-          Principal.Person(colleague.id),
-          Access.Own,
+          Subject.User(colleague.id),
+          Role.Owner,
         )
-        _ <- reported
-        _ <- sharing.revoke(
-          coach,
-          account,
-          Principal.Person(coach.id),
-        )
+        _    <- reported
+        _    <- sharing.revoke(coach, account, Subject.User(coach.id))
         told <- reported
         hers <- service.list(colleague)
         his  <- service.list(coach)
@@ -732,17 +739,14 @@ object ManagedAccountsSuite:
     private def tell(change: Affected): IO[Unit] = told.update(change :: _)
 
     val users: UserStore   = UserStore(TestDb.tables, db)
-    val grants: GrantStore = GrantStore(TestDb.tables, db)
-    val groups: GroupStore = GroupStore(TestDb.tables, db)
-
-    val permissions: Permissions = Permissions(groups, grants)
+    val grants: GrantStore = TestDb.grantStore(db)
+    val groups: GroupStore = TestDb.groupStore(db)
 
     val accounts: AccountStore = AccountStore(
       TestDb.tables,
       db,
       users,
       groups,
-      grants,
       _ => DBIO.unit,
     )
 
@@ -758,7 +762,6 @@ object ManagedAccountsSuite:
       db,
       users,
       groups,
-      grants,
       Some(accounts),
       policy,
       affected = tell,
@@ -767,7 +770,6 @@ object ManagedAccountsSuite:
     val groupService: GroupService = GroupService(groups, affected = tell)
 
     val sharing: SharingService = SharingService(
-      grants,
       LinkStore(TestDb.tables),
       groups,
       db,
@@ -792,25 +794,16 @@ object ManagedAccountsSuite:
         ),
       )
 
-    def grant
-      (
-        resource: Resource,
-        user: User,
-        access: Access,
-      )
-      : IO[Unit] = grant(
-      resource,
-      Principal.Person(user.id),
-      access,
-    )
+    def grant(resource: Resource, user: User, role: Role): IO[Unit] =
+      grant(resource, Subject.User(user.id), role)
 
     def grant
       (
         resource: Resource,
-        principal: Principal,
-        access: Access,
+        subject: Subject,
+        role: Role,
       )
-      : IO[Unit] = Fixtures.grant(grants, db)(resource, principal, access)
+      : IO[Unit] = Fixtures.grant(grants, db)(resource, subject, role)
 
     /** Whatever has been told since last asked, oldest first, forgetting it. */
     def reported: IO[List[Affected]] = told.getAndSet(List.empty).map(_.reverse)

@@ -2,7 +2,7 @@ package com.alecdorrington.hecate
 package server
 
 import cats.effect.IO
-import com.alecdorrington.hecate.model.{AuthRefusal, Principal, Resource}
+import com.alecdorrington.hecate.model.{AuthRefusal, Resource, Subject}
 import slick.dbio.DBIO
 
 /**
@@ -20,10 +20,8 @@ import slick.dbio.DBIO
   *   The store of users.
   *
   * @param groups
-  *   The store of groups, which deletes the groups a user alone owns.
-  *
-  * @param grants
-  *   The store of grants.
+  *   The store of groups, which deletes the groups a user alone owns, and whose
+  *   grants this checks.
   *
   * @param cascade
   *   The hook deleting the host's rows for the user being deleted. It runs
@@ -37,9 +35,12 @@ final class AccountStore
     db: Transactor,
     users: UserStore,
     groups: GroupStore,
-    grants: GrantStore,
-    cascade: Seq[Principal] => DBIO[Unit],
+    cascade: Seq[Subject] => DBIO[Unit],
   ):
+
+  // The grants groups are managed by, so that every check agrees on whom a
+  // user acts as, the system included.
+  private val grants = groups.grants
 
   import tables.profile.api.*
 
@@ -47,7 +48,7 @@ final class AccountStore
     * Deletes an account and everything that belongs to it.
     *
     * Fails with an [[AuthProblem]], deleting nothing, while the user together
-    * with the groups their account takes ([[GroupStore.soleGroupsOf]]) are the
+    * with the groups their account takes ([[GrantStore.soleGroupsOf]]) are the
     * only owners of a resource other than those groups (see
     * [[GrantStore.ownedSolelyBy]]). A group someone else owns too survives. The
     * user's row is locked first, as [[GrantStore.grant]] locks it too, so a
@@ -107,14 +108,13 @@ final class AccountStore
 
   private def deleted(user: Long): DBIO[Unit] =
     for
-      doomed <- groups.soleGroupsOf(user)
-      _      <- cascade(Seq(Principal.Person(user)))
-      _      <-
-        refuseOrphans(Principal.Person(user) +: doomed.map(Principal.Group(_)))
+      doomed <- grants.soleGroupsOf(user)
+      _      <- cascade(Seq(Subject.User(user)))
+      _ <- refuseOrphans(Subject.User(user) +: doomed.map(Subject.Group(_)))
       _ <- forget(user, doomed)
     yield ()
 
-  private def refuseOrphans(doomed: Seq[Principal]): DBIO[Unit] = grants
+  private def refuseOrphans(doomed: Seq[Subject]): DBIO[Unit] = grants
     .ownedSolelyBy(doomed)
     .map(_.filterNot(_.kind == Resource.groupKind))
     .flatMap(orphaned =>
@@ -127,7 +127,7 @@ final class AccountStore
   private def forget(user: Long, doomed: Seq[Long]): DBIO[Unit] =
     for
       _ <- groups.forget(user, doomed)
-      _ <- grants.revokeHeldBy(Seq(Principal.Person(user)))
+      _ <- grants.revokeHeldBy(Seq(Subject.User(user)))
       _ <- grants.revokeOver(Resource.user(user))
       _ <- users.delete(user)
     yield ()

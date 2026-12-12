@@ -5,7 +5,7 @@ import com.alecdorrington.hecate.api.Protocol
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
   AuthRules, Credentials, EmailChange, EmailConfirmation, EmailStatus, Guest,
-  LinkTarget, PasswordChange, PasswordCheck, PasswordReplacement, PasswordReset,
+  LinkTarget, Password, PasswordChange, PasswordReplacement, PasswordReset,
   PasswordResetRequest, Recovery, RecoveryCodes, User, Welcome,
 }
 import com.raquo.laminar.api.L.*
@@ -364,7 +364,7 @@ final class AuthState(val wording: Wording = Wording.english):
     */
   def generateRecoveryCodes(password: String): Unit = perform(Fetch.post(
     "/api/auth/recovery-codes",
-    body = PasswordCheck(password),
+    body = Password(password),
   )): response =>
     adopt[RecoveryCodes](response): codes =>
       recoveryCodesVar.set(Some(codes.codes))
@@ -381,7 +381,7 @@ final class AuthState(val wording: Wording = Wording.english):
     */
   def deleteAccount(password: String): Unit = perform(Fetch.post(
     "/api/auth/account/delete",
-    body = PasswordCheck(password),
+    body = Password(password),
   ))(_ => userVar.set(None))
 
   /**

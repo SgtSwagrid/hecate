@@ -3,8 +3,8 @@ package client
 
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  Access, GroupDetails, GroupInvitation, GroupRename, Invitation, Invitee,
-  InviteResult, JoinableGroup, ManagedGroup, Membership, Principal, User,
+  Action, GroupDetails, GroupRename, Invitation, Invitee, InviteResult,
+  JoinableGroup, ManagedGroup, Membership, NamedSubject, Subject, User,
 }
 import com.raquo.laminar.api.L.*
 import io.circe.Decoder
@@ -53,13 +53,13 @@ final class GroupsState
   val forest: Signal[List[GroupTree]] = managed.map(GroupsState.nest)
 
   /**
-    * The principals the signed-in user acts as: themselves, every group they
+    * The subjects the signed-in user acts as: themselves, every group they
     * belong to, and the system if they act for it.
     */
-  val principals: Signal[List[Principal]] = listed[Principal]("/api/principals")
+  val subjects: Signal[List[Subject]] = listed[Subject]("/api/subjects")
 
   /** Whether the signed-in user acts for the system. */
-  val system: Signal[Boolean] = principals.map(_.contains(Principal.System))
+  val system: Signal[Boolean] = subjects.map(_.contains(Subject.System))
 
   /** The groups the signed-in user is a member of but does not manage. */
   val memberships: Signal[List[Membership]] =
@@ -69,16 +69,12 @@ final class GroupsState
         val managedIds = manages.map(_.group.id).toSet
         mine.filterNot(joined => managedIds(joined.group.id))
 
-  /** The pending invitations sent to the signed-in user. */
+  /**
+    * The pending invitations the signed-in user may answer: those sent to them,
+    * and to the groups they may change.
+    */
   val invitations: Signal[List[Invitation]] =
     listed[Invitation]("/api/invitations")
-
-  /**
-    * The pending invitations for groups the signed-in user may change to become
-    * members of others.
-    */
-  val groupInvitations: Signal[List[GroupInvitation]] =
-    listed[GroupInvitation]("/api/group-invitations")
 
   /**
     * The groups the signed-in user may ask to join or has asked to join,
@@ -88,9 +84,8 @@ final class GroupsState
     listed[JoinableGroup]("/api/groups/joinable")
 
   /** The number of requests to join the signed-in user's groups. */
-  val requestCount: Signal[Int] = managed.map(
-    _.filter(_.access.includes(Access.Edit)).map(_.applicants.size).sum,
-  )
+  val requestCount: Signal[Int] =
+    managed.map(_.filter(_.actions(Action.Edit)).map(_.applicants.size).sum)
 
   /** The reason the last command was refused, if any. */
   val error: Signal[Option[String]] = errorVar.signal
@@ -103,7 +98,7 @@ final class GroupsState
 
   /**
     * Creates a group. To put an existing group inside another, [[invite]] it
-    * there, and [[removeGroup]] to take it out.
+    * there, and [[remove]] to take it out.
     *
     * @param name
     *   The name of the group.
@@ -195,53 +190,23 @@ final class GroupsState
     case Outcome.Unreachable(_)  => refused(wording.unreachable)
 
   /**
-    * Takes a group out of another, or withdraws its invitation to it, for
-    * someone who may change either.
-    *
-    * @param group
-    *   The identifier of the group it is a member of or invited to.
-    *
-    * @param member
-    *   The identifier of the member group.
-    */
-  def removeGroup(group: Long, member: Long): Unit =
-    perform(Fetch.delete(s"/api/groups/$group/member-groups/$member"))
-
-  /**
-    * Accepts an invitation for a group the signed-in user may change, making it
-    * a member of the other.
-    *
-    * @param invitation
-    *   The identifier of the invitation.
-    */
-  def acceptGroup(invitation: Long): Unit =
-    perform(Fetch.post(s"/api/group-invitations/$invitation/accept"))
-
-  /**
-    * Declines an invitation for a group the signed-in user may change, deleting
-    * it.
-    *
-    * @param invitation
-    *   The identifier of the invitation.
-    */
-  def declineGroup(invitation: Long): Unit =
-    perform(Fetch.post(s"/api/group-invitations/$invitation/decline"))
-
-  /**
-    * Removes a member from a group, cancels their invitation, or declines their
-    * request to join.
+    * Takes a user or group out of a group, withdrawing any invitation or
+    * request: for someone who may change the group, a user leaving, or someone
+    * who may change the account or group removed.
     *
     * @param group
     *   The identifier of the group.
     *
-    * @param person
-    *   The identifier of the person.
+    * @param member
+    *   The user or group to remove.
     */
-  def remove(group: Long, person: Long): Unit =
-    perform(Fetch.delete(s"/api/groups/$group/members/$person"))
+  def remove(group: Long, member: Subject): Unit = perform(
+    Fetch.delete(s"/api/groups/$group/members/${ member.kind }/${ member.id }"),
+  )
 
   /**
-    * Accepts an invitation, joining its group.
+    * Accepts an invitation the signed-in user may answer, making its invitee a
+    * member of its group.
     *
     * @param invitation
     *   The identifier of the invitation.
@@ -250,22 +215,13 @@ final class GroupsState
     perform(Fetch.post(s"/api/invitations/$invitation/accept"))
 
   /**
-    * Declines an invitation, deleting it.
+    * Declines an invitation the signed-in user may answer, deleting it.
     *
     * @param invitation
     *   The identifier of the invitation.
     */
   def decline(invitation: Long): Unit =
     perform(Fetch.post(s"/api/invitations/$invitation/decline"))
-
-  /**
-    * Withdraws the signed-in user from a group.
-    *
-    * @param group
-    *   The identifier of the group.
-    */
-  def leave(group: Long): Unit =
-    perform(Fetch.delete(s"/api/groups/$group/membership"))
 
   /**
     * Makes the signed-in user a member of a group they may change.
@@ -468,10 +424,11 @@ final case class GroupTree
     children.flatMap(_.outline(depth + 1))
 
   /**
-    * The distinct members of this group and every group beneath it, ordered by
-    * username. Invitees are not members.
+    * The distinct users directly in this group and every group beneath it,
+    * ordered by username. Invitees are not members.
     */
-  def members: List[User] = flatten
+  def members: List[NamedSubject] = flatten
     .flatMap(_.view.members)
-    .distinctBy(_.id)
-    .sortBy(_.username)
+    .filter(_.subject.kind == Subject.userKind)
+    .distinctBy(_.subject)
+    .sortBy(_.name.getOrElse(""))

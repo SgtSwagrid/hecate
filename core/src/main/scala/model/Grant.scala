@@ -4,22 +4,23 @@ package model
 import io.circe.Codec
 
 /**
-  * A principal's access to a resource, as stored. A user's access to a resource
-  * is the highest level among the grants that reach them.
+  * A role a subject holds over a resource, as stored. A user may do whatever
+  * any of the grants that reach them lets them, as the resource's kind defines
+  * its roles (see [[ResourceKind]]).
   *
   * @param resource
   *   The resource that access is granted over.
   *
-  * @param principal
+  * @param subject
   *   The user or group that access is granted to.
   *
-  * @param access
-  *   The level of access granted.
+  * @param role
+  *   The role granted.
   */
 final case class Grant
   (
     resource: Resource,
-    principal: Principal,
-    access: Access,
+    subject: Subject,
+    role: Role,
   )
   derives Codec.AsObject

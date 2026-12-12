@@ -2,10 +2,12 @@ package com.alecdorrington.hecate
 package server
 
 import com.alecdorrington.hecate.model.{
-  Access, Grant, Group, LinkTarget, Principal, Resource, User,
+  Grant, Group, LinkTarget, Resource, Role, Subject, User,
 }
 import java.util.Locale
-import slick.jdbc.{JdbcCapabilities, JdbcProfile}
+import slick.jdbc.{
+  H2Profile, JdbcCapabilities, JdbcProfile, MySQLProfile, PostgresProfile,
+}
 import slick.jdbc.meta.MTable
 
 /**
@@ -72,124 +74,70 @@ final class AuthTables
 
     override def * = (tokenHash, userId, expiresAt).mapTo[SessionRow]
 
-  /**
-    * A table of user groups, with the columns of [[GroupRow]] and one more,
-    * `parent_id`, which earlier versions nested groups by. It is kept, as this
-    * library never changes a table it made, but nothing reads it: what it held
-    * is carried over to [[MemberGroups]] (see [[createIfNotExists]]), and it is
-    * written `NULL`.
-    */
+  /** A table of user groups, with the columns of [[GroupRow]]. */
   final class Groups
     (tag: Tag)
     extends Table[GroupRow](tag, s"${ prefix }user_groups"):
 
-    def id       = column[Long]("id", O.PrimaryKey, O.AutoInc)
-    def name     = column[String]("name")
-    def parentId = column[Option[Long]]("parent_id")
-    def public   = column[Boolean]("public")
-
-    def byParent = index(
-      s"${ prefix }user_groups_parent",
-      parentId,
-    )
+    def id     = column[Long]("id", O.PrimaryKey, O.AutoInc)
+    def name   = column[String]("name")
+    def public = column[Boolean]("public")
 
     def byPublic = index(s"${ prefix }user_groups_public", public)
 
-    override def * = (id, name, parentId, public).<>(
-      (id, name, _, public) => GroupRow(id, name, public),
-      row => Some((row.id, row.name, Option.empty[Long], row.public)),
-    )
+    override def * = (id, name, public).mapTo[GroupRow]
 
-  /** A table of group memberships, with the columns of [[MemberRow]]. */
+  /**
+    * A table of group memberships, with the columns of [[MemberRow]]: users and
+    * groups alike, each named by its kind and identifier as a [[Subject]] is. A
+    * group is inside another only as its member.
+    */
   final class Members
     (tag: Tag)
     extends Table[MemberRow](tag, s"${ prefix }group_members"):
 
-    def groupId = column[Long]("group_id")
-    def userId  = column[Long]("user_id")
+    def groupId    = column[Long]("group_id")
+    def memberKind = column[String]("member_kind")
+    def memberId   = column[Long]("member_id")
 
     def byGroup = index(
       s"${ prefix }group_members_group",
-      (groupId, userId),
+      (groupId, memberKind, memberId),
     )
 
-    def byUser = index(s"${ prefix }group_members_user", userId)
+    def byMember = index(
+      s"${ prefix }group_members_member",
+      (memberKind, memberId),
+    )
 
-    override def * = (groupId, userId).mapTo[MemberRow]
+    override def * = (groupId, memberKind, memberId).mapTo[MemberRow]
 
-  /** A table of group invitations, with the columns of [[InvitationRow]]. */
+  /**
+    * A table of invitations to join a group, with the columns of
+    * [[InvitationRow]], for users and groups alike.
+    */
   final class Invitations
     (tag: Tag)
     extends Table[InvitationRow](tag, s"${ prefix }group_invitations"):
 
-    def id        = column[Long]("id", O.PrimaryKey, O.AutoInc)
-    def groupId   = column[Long]("group_id")
-    def userId    = column[Long]("user_id")
-    def inviterId = column[Long]("inviter_id")
+    def id          = column[Long]("id", O.PrimaryKey, O.AutoInc)
+    def groupId     = column[Long]("group_id")
+    def inviteeKind = column[String]("invitee_kind")
+    def inviteeId   = column[Long]("invitee_id")
+    def inviterId   = column[Long]("inviter_id")
 
     def byGroup = index(
       s"${ prefix }group_invitations_group",
-      (groupId, userId),
-    )
-
-    def byUser = index(
-      s"${ prefix }group_invitations_user",
-      userId,
-    )
-
-    override def * = (id, groupId, userId, inviterId).mapTo[InvitationRow]
-
-  /**
-    * A table of groups that are members of other groups, with the columns of
-    * [[MemberGroupRow]]. It is all that puts one group inside another.
-    */
-  final class MemberGroups
-    (tag: Tag)
-    extends Table[MemberGroupRow](tag, s"${ prefix }group_member_groups"):
-
-    def groupId  = column[Long]("group_id")
-    def memberId = column[Long]("member_id")
-
-    def byGroup = index(
-      s"${ prefix }group_member_groups_group",
-      (groupId, memberId),
-    )
-
-    def byMember = index(
-      s"${ prefix }group_member_groups_member",
-      memberId,
-    )
-
-    override def * = (groupId, memberId).mapTo[MemberGroupRow]
-
-  /**
-    * A table of invitations for groups to become members of other groups, with
-    * the columns of [[GroupInvitationRow]].
-    */
-  final class GroupInvitations
-    (tag: Tag)
-    extends Table[GroupInvitationRow](
-      tag,
-      s"${ prefix }group_group_invitations",
-    ):
-
-    def id        = column[Long]("id", O.PrimaryKey, O.AutoInc)
-    def groupId   = column[Long]("group_id")
-    def inviteeId = column[Long]("invitee_id")
-    def inviterId = column[Long]("inviter_id")
-
-    def byGroup = index(
-      s"${ prefix }group_group_invitations_group",
-      (groupId, inviteeId),
+      (groupId, inviteeKind, inviteeId),
     )
 
     def byInvitee = index(
-      s"${ prefix }group_group_invitations_invitee",
-      inviteeId,
+      s"${ prefix }group_invitations_invitee",
+      (inviteeKind, inviteeId),
     )
 
     override def * =
-      (id, groupId, inviteeId, inviterId).mapTo[GroupInvitationRow]
+      (id, groupId, inviteeKind, inviteeId, inviterId).mapTo[InvitationRow]
 
   /** A table of requests to join a group, with the columns of [[RequestRow]]. */
   final class Requests
@@ -221,7 +169,7 @@ final class AuthTables
     def groupId      = column[Option[Long]]("group_id")
     def resourceKind = column[Option[String]]("resource_kind")
     def resourceId   = column[Option[Long]]("resource_id")
-    def access       = column[Option[String]]("access")
+    def role         = column[Option[String]]("role")
 
     def byGroup = index(
       s"${ prefix }invite_links_group",
@@ -238,44 +186,38 @@ final class AuthTables
       creatorId,
     )
 
-    override def * = (
-      code,
-      creatorId,
-      groupId,
-      resourceKind,
-      resourceId,
-      access,
-    ).mapTo[InviteLinkRow]
+    override def * = (code, creatorId, groupId, resourceKind, resourceId, role)
+      .mapTo[InviteLinkRow]
 
   /** A table of grants, with the columns of [[GrantRow]]. */
   final class Grants
     (tag: Tag)
     extends Table[GrantRow](tag, s"${ prefix }grants"):
 
-    def id            = column[Long]("id", O.PrimaryKey, O.AutoInc)
-    def resourceKind  = column[String]("resource_kind")
-    def resourceId    = column[Long]("resource_id")
-    def principalKind = column[String]("principal_kind")
-    def principalId   = column[Long]("principal_id")
-    def access        = column[String]("access")
+    def id           = column[Long]("id", O.PrimaryKey, O.AutoInc)
+    def resourceKind = column[String]("resource_kind")
+    def resourceId   = column[Long]("resource_id")
+    def subjectKind  = column[String]("subject_kind")
+    def subjectId    = column[Long]("subject_id")
+    def role         = column[String]("role")
 
     def byResource = index(
       s"${ prefix }grants_resource",
       (resourceKind, resourceId),
     )
 
-    def byPrincipal = index(
-      s"${ prefix }grants_principal",
-      (principalKind, principalId),
+    def bySubject = index(
+      s"${ prefix }grants_subject",
+      (subjectKind, subjectId),
     )
 
     override def * = (
       id,
       resourceKind,
       resourceId,
-      principalKind,
-      principalId,
-      access,
+      subjectKind,
+      subjectId,
+      role,
     ).mapTo[GrantRow]
 
   /** A table of unused recovery codes, with the columns of [[RecoveryCodeRow]]. */
@@ -391,12 +333,6 @@ final class AuthTables
   /** The table of group invitations. */
   val invitations = TableQuery[Invitations]
 
-  /** The table of groups that are members of other groups. */
-  val memberGroups = TableQuery[MemberGroups]
-
-  /** The table of invitations for groups to join other groups. */
-  val groupInvitations = TableQuery[GroupInvitations]
-
   /** The table of requests to join a group. */
   val requests = TableQuery[Requests]
 
@@ -448,44 +384,368 @@ final class AuthTables
 
   /**
     * Creates each of this library's tables the database lacks, with its
-    * indexes, leaving the shape of existing tables untouched; safe on every
-    * startup. There are no migrations: a table whose shape changed is not
-    * altered.
+    * indexes, then brings the tables of earlier versions to the current shape;
+    * safe on every startup.
     *
     * Missing tables are found in the database's metadata, as
     * `CREATE TABLE IF NOT EXISTS` guards only the table, and Slick's separate
     * index statements would fail on a second startup.
     *
-    * Groups that earlier versions nested inside another, by the `parent_id` of
-    * [[Groups]], are then made members of it instead (see [[MemberGroups]]),
-    * and the column cleared, so that each is carried over once.
+    * Each upgrade recognises the shape it changes in that metadata, or in the
+    * rows, and does nothing to a table already changed, so that it runs once
+    * and may be run again:
+    *
+    *   - Grants named their holder by `principal_kind` and `principal_id`, with
+    *     the kind `person` for a user: the columns are renamed `subject_kind`
+    *     and `subject_id`, their index `grants_subject`, and the kind rewritten
+    *     `user`.
+    *   - Memberships and invitations named a user alone, by `user_id`, and
+    *     groups' were kept apart, in `group_member_groups` and
+    *     `group_group_invitations`: each table is made again with a member's or
+    *     invitee's kind, and every row carried into it, users' invitations
+    *     keeping their identifiers.
+    *   - Groups nested inside another, by the `parent_id` of [[Groups]], are
+    *     made members of it instead, and the column dropped.
     */
-  def createIfNotExists: DBIO[Unit] = MTable
-    .getTables
+  def createIfNotExists: DBIO[Unit] = tablesHere
     .flatMap: held =>
       val names = held.map(_.name.name.toLowerCase(Locale.ROOT)).toSet
       DBIO.seq(createMissing(names)*)
-    .andThen(carryNestingOver)
+    .andThen(DBIO.seq(
+      renameSubjects,
+      rebuildMembers,
+      rebuildInvitations,
+      carryNestingOver,
+      renameRoles,
+    ))
+
+  /**
+    * Renames the grants' `principal_kind` and `principal_id` columns, if they
+    * have them, and their index, and rewrites the kind `person` as `user`. Each
+    * step checks for itself, as a database may commit each change of a table's
+    * shape at once, and stop between them.
+    */
+  private def renameSubjects: DBIO[Unit] =
+    val table                            = grants.baseTableRow.tableName
+    val index                            = s"${ prefix }grants_subject"
+    def rename(from: String, to: String) = columnsOf(table).flatMap(held =>
+      if held(from) then renameColumn(table, from, to).map(_ => ())
+      else DBIO.unit,
+    )
+    for
+      _    <- rename("principal_kind", "subject_kind")
+      _    <- rename("principal_id", "subject_id")
+      held <- indexesOf(table)
+      _    <-
+        if held(s"${ prefix }grants_principal".toLowerCase(Locale.ROOT)) then
+          DBIO.seq(
+            dropIndex(table, s"${ prefix }grants_principal"),
+            if held(index.toLowerCase(Locale.ROOT)) then DBIO.unit
+            else
+              createIndex(
+                table,
+                index,
+                "subject_kind",
+                "subject_id",
+              ),
+          )
+        else DBIO.unit
+      _ <- grants
+        .filter(_.subjectKind === "person")
+        .map(_.subjectKind)
+        .update(Subject.userKind)
+    yield ()
+
+  /**
+    * Renames the `access` column of the grants and invite links, if they have
+    * one, to `role`, and rewrites the levels stored there as the roles that
+    * replace them: `view` as `viewer`, `edit` as `editor` and `own` as `owner`.
+    * Each step checks for itself, so that an interrupted upgrade finishes; no
+    * role may be named as a level was (see [[GrantStore]]), so that this never
+    * rewrites one.
+    */
+  private def renameRoles: DBIO[Unit] =
+    def rename(table: String) = columnsOf(table).flatMap(held =>
+      if held("access") then renameColumn(table, "access", "role").map(_ => ())
+      else DBIO.unit,
+    )
+    val renamed = AuthTables.formerLevels.toSeq
+    for
+      _ <- rename(grants.baseTableRow.tableName)
+      _ <- rename(inviteLinks.baseTableRow.tableName)
+      _ <- DBIO.sequence(renamed.map((level, role) =>
+        grants.filter(_.role === level).map(_.role).update(role.name),
+      ))
+      _ <- DBIO.sequence(renamed.map((level, role) =>
+        inviteLinks.filter(_.role === level).map(_.role).update(Some(role.name)),
+      ))
+    yield ()
+
+  /**
+    * Makes the memberships table again with its members' kinds, if it names
+    * users alone, and carries every membership over into it, groups' too.
+    */
+  private def rebuildMembers: DBIO[Unit] =
+    def carry(rows: Seq[(Long, Long)], kind: String) =
+      for
+        stored <- members
+          .map(row => (row.groupId, row.memberKind, row.memberId))
+          .result
+        fresh = rows
+          .distinct
+          .map((group, member) => (group, kind, member))
+          .filterNot(stored.contains)
+        _ <- members ++= fresh.map(MemberRow.apply.tupled)
+      yield ()
+    for
+      _ <- rebuild(
+        members,
+        "user_id",
+        Seq(
+          "group_members_group",
+          "group_members_user",
+        ),
+        earlier =>
+          sql"SELECT #${ q("group_id") }, #${ q("user_id") } FROM #${ q(
+              earlier,
+            ) }".as[(Long, Long)].flatMap(carry(_, Subject.userKind)),
+      )
+      _ <- carryFrom(
+        s"${ prefix }group_member_groups",
+        earlier =>
+          sql"SELECT #${ q("group_id") }, #${ q("member_id") } FROM #${ q(
+              earlier,
+            ) }".as[(Long, Long)].flatMap(carry(_, Subject.groupKind)),
+      )
+    yield ()
+
+  /**
+    * Makes the invitations table again with its invitees' kinds, if it names
+    * users alone, and carries every invitation over into it, groups' too, in
+    * the order they were sent. Users' invitations keep their identifiers.
+    */
+  private def rebuildInvitations: DBIO[Unit] =
+    // Users' invitations keep their identifiers, which hosts and clients may
+    // hold; groups' were never released, and are numbered after them.
+    def carry
+      (
+        rows: Seq[(Long, Long, Long, Long)],
+        kind: String,
+        keep: Boolean,
+      ) =
+      for
+        stored <- invitations
+          .map(row => (row.groupId, row.inviteeKind, row.inviteeId))
+          .result
+        fresh = rows
+          .filterNot((_, group, invitee, _) =>
+            stored.contains((group, kind, invitee)),
+          )
+          .distinctBy((_, group, invitee, _) => (group, invitee))
+          .map((id, group, invitee, inviter) =>
+            InvitationRow(
+              if keep then id else 0,
+              group,
+              kind,
+              invitee,
+              inviter,
+            ),
+          )
+        _ <-
+          if keep then
+            invitations.forceInsertAll(fresh) >>
+              restartIdentity(invitations.baseTableRow.tableName)
+          else invitations ++= fresh
+      yield ()
+    def sent(earlier: String, invitee: String) = sql"SELECT #${ q(
+        "id",
+      ) }, #${ q("group_id") }, #${ q(invitee) }, #${ q(
+        "inviter_id",
+      ) } FROM #${ q(earlier) } ORDER BY #${ q("id") }".as[
+      (Long, Long, Long, Long),
+    ]
+    for
+      _ <- rebuild(
+        invitations,
+        "user_id",
+        Seq(
+          "group_invitations_group",
+          "group_invitations_user",
+        ),
+        earlier =>
+          sent(earlier, "user_id").flatMap(carry(_, Subject.userKind, true)),
+      )
+      _ <- carryFrom(
+        s"${ prefix }group_group_invitations",
+        earlier =>
+          sent(earlier, "invitee_id").flatMap(
+            carry(_, Subject.groupKind, false),
+          ),
+      )
+    yield ()
+
+  /**
+    * Moves a table's generated `id` past the largest stored, after rows were
+    * written with their own: Postgres and H2 would hand those out again, while
+    * MySQL and SQLite move past them themselves.
+    */
+  private def restartIdentity(table: String): DBIO[Unit] = sql"SELECT MAX(#${ q(
+      "id",
+    ) }) FROM #${ q(table) }"
+    .as[Option[Long]]
+    .head
+    .flatMap(largest =>
+      val next = largest.getOrElse(0L) + 1
+      profile match
+        case _: PostgresProfile =>
+          val quoted = q(table).replace("'", "''")
+          sql"SELECT setval(pg_get_serial_sequence('#$quoted', 'id'), #$next, false)"
+            .as[Long]
+            .map(_ => ())
+        case _: H2Profile => sqlu"ALTER TABLE #${ q(table) } ALTER COLUMN #${ q(
+              "id",
+            ) } RESTART WITH #$next".map(_ => ())
+        case _ => DBIO.unit,
+    )
+
+  /**
+    * Makes a table again if it still has a column of its earlier shape: its
+    * earlier indexes are dropped, as their names may be wanted again, and it is
+    * set aside under another name, the table made anew, and its rows carried
+    * over before it is dropped. Each step is recognised again, so that a
+    * database committing each change of shape at once may stop between them and
+    * lose nothing.
+    *
+    * @param earlierIndexes
+    *   The earlier shape's index names, without the prefix.
+    */
+  private def rebuild
+    (
+      table: TableQuery[? <: Table[?]],
+      earlierColumn: String,
+      earlierIndexes: Seq[String],
+      copy: String => DBIO[Unit],
+    )
+    : DBIO[Unit] =
+    val name    = table.baseTableRow.tableName
+    val earlier = s"${ name }_earlier"
+    for
+      held <- columnsOf(name)
+      _    <-
+        if !held(earlierColumn) then DBIO.unit
+        else
+          for
+            indexes <- indexesOf(name)
+            _       <- DBIO.seq(
+              earlierIndexes
+                .map(index => s"$prefix$index")
+                .filter(index => indexes(index.toLowerCase(Locale.ROOT)))
+                .map(dropIndex(name, _))*,
+            )
+            _ <- sqlu"ALTER TABLE #${ q(name) } RENAME TO #${ q(earlier) }"
+          yield ()
+      now <- columnsOf(name)
+      _   <- if now.isEmpty then table.schema.create else DBIO.unit
+      _   <- carryFrom(earlier, copy)
+    yield ()
+
+  /** Carries a table's rows over by `copy`, if the table exists, then drops it. */
+  private def carryFrom
+    (
+      earlier: String,
+      copy: String => DBIO[Unit],
+    ) = columnsOf(earlier).flatMap(held =>
+    if held.isEmpty then DBIO.unit
+    else (copy(earlier) >> sqlu"DROP TABLE #${ q(earlier) }").transactionally,
+  )
 
   /**
     * Makes every group still nested by `parent_id` a member of its parent,
-    * unless it is one already, and clears the column.
+    * unless it is one already, then drops the column and its index.
     */
   private def carryNestingOver: DBIO[Unit] =
-    val nested = groups.filter(_.parentId.isDefined)
-    (for
-      rows <- nested.map(group => (group.parentId, group.id)).result
-      pairs = rows.collect { case (Some(parent), id) =>
-        MemberGroupRow(parent, id)
-      }
-      held <-
-        if pairs.isEmpty then DBIO.successful(Seq.empty[MemberGroupRow])
-        else memberGroups.filter(_.memberId inSet pairs.map(_.memberId)).result
-      fresh = pairs.distinct.filterNot(held.contains)
-      _ <- if fresh.isEmpty then DBIO.unit else memberGroups ++= fresh
-      _ <-
-        if rows.isEmpty then DBIO.unit else nested.map(_.parentId).update(None)
-    yield ()).transactionally
+    val table = groups.baseTableRow.tableName
+    columnsOf(table).flatMap(held =>
+      if !held("parent_id") then DBIO.unit
+      else
+        for
+          pairs <- sql"SELECT #${ q("parent_id") }, #${ q("id") } FROM #${ q(
+              table,
+            ) } WHERE #${ q("parent_id") } IS NOT NULL".as[(Long, Long)]
+          stored <- members
+            .filter(_.memberKind === Subject.groupKind)
+            .map(row => (row.groupId, row.memberId))
+            .result
+          fresh = pairs.distinct.filterNot(stored.contains)
+          _ <- members ++= fresh.map((parent, group) =>
+            MemberRow(parent, Subject.groupKind, group),
+          )
+          indexes <- indexesOf(table)
+          _       <-
+            val index = s"${ prefix }user_groups_parent"
+            if indexes(index.toLowerCase(Locale.ROOT)) then
+              dropIndex(table, index)
+            else DBIO.successful(0)
+          _ <- sqlu"ALTER TABLE #${ q(table) } DROP COLUMN #${ q("parent_id") }"
+        yield (),
+    )
+
+  /**
+    * The tables of the connection's own catalog and schema, so that a table of
+    * the same name elsewhere in the database is never mistaken for one of ours.
+    */
+  private def tablesHere: DBIO[Vector[MTable]] =
+    for
+      (catalog, schema) <- SimpleDBIO(context =>
+        (
+          Option(context.connection.getCatalog),
+          Option(context.connection.getSchema),
+        ),
+      )
+      found <- MTable.getTables
+    yield found.filter(meta =>
+      catalog.forall(c => meta.name.catalog.forall(_.equalsIgnoreCase(c))) &&
+      schema.forall(s => meta.name.schema.forall(_.equalsIgnoreCase(s))),
+    )
+
+  /** The lower-case names of a table's columns, or none if it is missing. */
+  private def columnsOf(table: String): DBIO[Set[String]] = tablesHere.flatMap(
+    found =>
+      found.find(_.name.name.equalsIgnoreCase(table)) match
+        case Some(meta) =>
+          meta.getColumns.map(_.map(_.name.toLowerCase(Locale.ROOT)).toSet)
+        case None => DBIO.successful(Set.empty),
+  )
+
+  /** The lower-case names of a table's indexes, or none if it is missing. */
+  private def indexesOf(table: String): DBIO[Set[String]] = tablesHere.flatMap(
+    found =>
+      found.find(_.name.name.equalsIgnoreCase(table)) match
+        case Some(meta) => meta
+            .getIndexInfo()
+            .map(_.flatMap(_.indexName).map(_.toLowerCase(Locale.ROOT)).toSet)
+        case None => DBIO.successful(Set.empty),
+  )
+
+  private def q(identifier: String): String =
+    profile.quoteIdentifier(identifier)
+
+  private def renameColumn(table: String, from: String, to: String) =
+    sqlu"ALTER TABLE #${ q(table) } RENAME COLUMN #${ q(from) } TO #${ q(to) }"
+
+  // MySQL names the table an index belongs to; the others name the index alone.
+  private def dropIndex(table: String, index: String) = profile match
+    case _: MySQLProfile => sqlu"DROP INDEX #${ q(index) } ON #${ q(table) }"
+    case _               => sqlu"DROP INDEX #${ q(index) }"
+
+  private def createIndex
+    (
+      table: String,
+      index: String,
+      columns: String*,
+    ) =
+    val listed = columns.map(q).mkString(", ")
+    sqlu"CREATE INDEX #${ q(index) } ON #${ q(table) } (#$listed)"
 
   /**
     * Creates the tables not among the given lower-case names. Case is folded by
@@ -511,8 +771,6 @@ final class AuthTables
     sentMails,
     suspensions,
     passwordsSet,
-    memberGroups,
-    groupInvitations,
   )
 
 /**
@@ -587,18 +845,48 @@ final case class GroupRow
   def toGroup: Group = Group(id, name, public)
 
 /**
-  * A stored membership of a group.
+  * A stored membership of a group, at most one per member per group: of a user,
+  * or of a group whose members belong to it through it.
   *
   * @param groupId
   *   The identifier of the group.
   *
-  * @param userId
+  * @param memberKind
+  *   The stored kind of the member, [[Subject.userKind]] or
+  *   [[Subject.groupKind]].
+  *
+  * @param memberId
   *   The identifier of the member.
   */
-final case class MemberRow(groupId: Long, userId: Long)
+final case class MemberRow
+  (
+    groupId: Long,
+    memberKind: String,
+    memberId: Long,
+  ):
+
+  /** The member, or `None` for a kind this version does not know. */
+  def member: Option[Subject] = Subject.of(memberKind, memberId)
+
+object MemberRow:
+
+  /**
+    * Makes the row storing a membership.
+    *
+    * @param group
+    *   The identifier of the group.
+    *
+    * @param member
+    *   The member.
+    *
+    * @return
+    *   The row.
+    */
+  def of(group: Long, member: Subject): MemberRow =
+    MemberRow(group, member.kind, member.id)
 
 /**
-  * A stored pending invitation to a group, at most one per user per group,
+  * A stored pending invitation to a group, at most one per invitee per group,
   * deleted once accepted or declined.
   *
   * @param id
@@ -607,8 +895,12 @@ final case class MemberRow(groupId: Long, userId: Long)
   * @param groupId
   *   The identifier of the group.
   *
-  * @param userId
-  *   The identifier of the invited user.
+  * @param inviteeKind
+  *   The stored kind of the invitee, [[Subject.userKind]] or
+  *   [[Subject.groupKind]].
+  *
+  * @param inviteeId
+  *   The identifier of the invitee.
   *
   * @param inviterId
   *   The identifier of the user who sent the invitation.
@@ -617,45 +909,13 @@ final case class InvitationRow
   (
     id: Long,
     groupId: Long,
-    userId: Long,
-    inviterId: Long,
-  )
-
-/**
-  * A stored membership of one group in another, at most one per pair, whose
-  * members belong to the other through it.
-  *
-  * @param groupId
-  *   The identifier of the group it is a member of.
-  *
-  * @param memberId
-  *   The identifier of the member group.
-  */
-final case class MemberGroupRow(groupId: Long, memberId: Long)
-
-/**
-  * A stored pending invitation for a group to become a member of another, at
-  * most one per pair, deleted once accepted or declined.
-  *
-  * @param id
-  *   The identifier, assigned by the database.
-  *
-  * @param groupId
-  *   The identifier of the group invited to.
-  *
-  * @param inviteeId
-  *   The identifier of the group invited.
-  *
-  * @param inviterId
-  *   The identifier of the user who sent the invitation.
-  */
-final case class GroupInvitationRow
-  (
-    id: Long,
-    groupId: Long,
+    inviteeKind: String,
     inviteeId: Long,
     inviterId: Long,
-  )
+  ):
+
+  /** The invitee, or `None` for a kind this version does not know. */
+  def invitee: Option[Subject] = Subject.of(inviteeKind, inviteeId)
 
 /**
   * A stored pending request to join a group, at most one per user per group,
@@ -689,9 +949,9 @@ final case class RequestRow(groupId: Long, userId: Long)
   * @param resourceId
   *   The identifier of the resource among those of its kind, if any.
   *
-  * @param access
-  *   The stored code of the access following the link grants (see
-  *   [[Access.code]]), if it leads to a resource.
+  * @param role
+  *   The name of the role following the link grants (see [[Role.name]]), if it
+  *   leads to a resource.
   */
 final case class InviteLinkRow
   (
@@ -700,7 +960,7 @@ final case class InviteLinkRow
     groupId: Option[Long],
     resourceKind: Option[String],
     resourceId: Option[Long],
-    access: Option[String],
+    role: Option[String],
   ):
 
   /**
@@ -711,10 +971,10 @@ final case class InviteLinkRow
     .map(LinkTarget.Joining(_))
     .orElse(
       for
-        kind  <- resourceKind
-        id    <- resourceId
-        level <- access.flatMap(Access.fromCode)
-      yield LinkTarget.Sharing(Resource(kind, id), level),
+        kind <- resourceKind
+        id   <- resourceId
+        name <- role
+      yield LinkTarget.Sharing(Resource(kind, id), Role(name)),
     )
 
 object InviteLinkRow:
@@ -749,13 +1009,13 @@ object InviteLinkRow:
         None,
         None,
       )
-    case LinkTarget.Sharing(resource, access) => InviteLinkRow(
+    case LinkTarget.Sharing(resource, role) => InviteLinkRow(
         code,
         creatorId,
         None,
         Some(resource.kind),
         Some(resource.id),
-        Some(access.code),
+        Some(role.name),
       )
 
 /**
@@ -887,12 +1147,12 @@ enum EmailPurpose(val code: String):
   case Confirm extends EmailPurpose("confirm")
 
 /**
-  * A stored grant. At most one exists per principal per resource, maintained by
+  * A stored grant. At most one exists per subject per resource, maintained by
   * [[GrantStore]].
   *
   * @param id
   *   The row's identifier, assigned by the database; a grant is identified by
-  *   its resource and principal.
+  *   its resource and subject.
   *
   * @param resourceKind
   *   The kind of the resource, as the host names it.
@@ -900,38 +1160,37 @@ enum EmailPurpose(val code: String):
   * @param resourceId
   *   The identifier of the resource among those of its kind.
   *
-  * @param principalKind
-  *   The stored name of the kind of principal (see [[Principal.kind]]).
+  * @param subjectKind
+  *   The stored name of the kind of subject (see [[Subject.kind]]).
   *
-  * @param principalId
+  * @param subjectId
   *   The identifier of the user or group.
   *
-  * @param access
-  *   The stored code of the level of access (see [[Access.code]]).
+  * @param role
+  *   The name of the role granted (see [[Role.name]]).
   */
 final case class GrantRow
   (
     id: Long,
     resourceKind: String,
     resourceId: Long,
-    principalKind: String,
-    principalId: Long,
-    access: String,
+    subjectKind: String,
+    subjectId: Long,
+    role: String,
   ):
 
   /**
-    * The grant this row stores, or `None` if it names a principal kind or level
-    * this version does not know, so that the row confers nothing.
+    * The grant this row stores, or `None` if it names a subject kind this
+    * version does not know, so that the row confers nothing. A role the
+    * resource's kind does not accept confers nothing either, but is read.
     */
-  def toGrant: Option[Grant] =
-    for
-      principal <- Principal.of(principalKind, principalId)
-      level     <- Access.fromCode(access)
-    yield Grant(
+  def toGrant: Option[Grant] = Subject
+    .of(subjectKind, subjectId)
+    .map(Grant(
       Resource(resourceKind, resourceId),
-      principal,
-      level,
-    )
+      _,
+      Role(role),
+    ))
 
 object GrantRow:
 
@@ -948,7 +1207,19 @@ object GrantRow:
     0,
     grant.resource.kind,
     grant.resource.id,
-    grant.principal.kind,
-    grant.principal.id,
-    grant.access.code,
+    grant.subject.kind,
+    grant.subject.id,
+    grant.role.name,
+  )
+
+object AuthTables:
+
+  /**
+    * The levels of access grants and links stored before roles replaced them,
+    * each with the role that replaces it. No role may take one of their names.
+    */
+  private[server] val formerLevels: Map[String, Role] = Map(
+    "view" -> Role.Viewer,
+    "edit" -> Role.Editor,
+    "own"  -> Role.Owner,
   )

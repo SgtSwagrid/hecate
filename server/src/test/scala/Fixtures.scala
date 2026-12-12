@@ -3,7 +3,8 @@ package server
 
 import cats.effect.IO
 import com.alecdorrington.hecate.model.{
-  Access, Credentials, Grant, Invitation, Principal, Resource, User,
+  Action, Credentials, Grant, Invitation, Invitee, NamedSubject, Resource, Role,
+  Subject, User,
 }
 
 object Fixtures:
@@ -31,7 +32,19 @@ object Fixtures:
     )
     : IO[Invitation] = groups
     .invitations(user.id)
-    .map(_.find(_.group.id == group).get)
+    .map(
+      _.find(invitation =>
+          invitation.group.id == group &&
+          invitation.invitee.subject == Subject.User(user.id),
+        )
+        .get,
+    )
+
+  /** The given user, named as a member or invitee is. */
+  def named(user: User): NamedSubject = NamedSubject(
+    Subject.User(user.id),
+    Some(user.username),
+  )
 
   def enrol
     (
@@ -42,7 +55,11 @@ object Fixtures:
     )
     : IO[Unit] =
     for
-      _    <- groups.invite(owner.id, group, member.username)
+      _ <- groups.invite(
+        owner.id,
+        group,
+        Invitee.User(member.username),
+      )
       sent <- invitationTo(groups, member, group)
       _    <- groups.accept(member.id, sent.id)
     yield ()
@@ -51,14 +68,14 @@ object Fixtures:
     (grants: GrantStore, db: TestDb)
     (
       resource: Resource,
-      principal: Principal,
-      access: Access,
+      subject: Subject,
+      role: Role,
     )
-    : IO[Unit] = db.run(grants.grant(Grant(resource, principal, access)))
+    : IO[Unit] = db.run(grants.grant(Grant(resource, subject, role)))
 
-  /** The principals a user acts as: themselves and the given groups. */
-  def reach(user: Long, groups: Long*): List[Principal] =
-    Principal.Person(user) :: groups.toList.map(Principal.Group(_))
+  /** The subjects a user acts as: themselves and the given groups. */
+  def reach(user: Long, groups: Long*): List[Subject] = Subject.User(user) ::
+    groups.toList.map(Subject.Group(_))
 
   def refusal(action: IO[?]): IO[Option[String]] = action
     .attempt

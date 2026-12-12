@@ -2,7 +2,7 @@ package com.alecdorrington.hecate
 package server
 
 import com.alecdorrington.hecate.model.{
-  Access, InviteCode, InviteLink, LinkTarget, Resource, User,
+  InviteCode, InviteLink, LinkTarget, Resource, Role, User,
 }
 import java.security.SecureRandom
 import slick.dbio.DBIO
@@ -70,12 +70,12 @@ final class LinkStore(tables: AuthTables):
     *   An action yielding the link, or `None`.
     */
   def over(resource: Resource): DBIO[Option[InviteLink]] = to(
-    LinkTarget.Sharing(resource, Access.View),
+    LinkTarget.Sharing(resource, Role.Viewer),
   ).map(_.flatMap(row =>
     row
       .target
-      .collect { case LinkTarget.Sharing(_, access) =>
-        InviteLink(row.code, access)
+      .collect { case LinkTarget.Sharing(_, role) =>
+        InviteLink(row.code, role)
       },
   ))
 
@@ -103,13 +103,13 @@ final class LinkStore(tables: AuthTables):
 
   /**
     * Gives a target a link unless it has one. A resource's existing link is set
-    * to the target's level of access.
+    * to grant the target's role.
     *
     * @param creator
     *   The identifier of the user making the link, if one is made.
     *
     * @param target
-    *   The place the link leads, and for a resource the access it grants.
+    *   The place the link leads, and for a resource the role it grants.
     *
     * @return
     *   An action yielding the link's code.
@@ -126,7 +126,7 @@ final class LinkStore(tables: AuthTables):
     *   The identifier of the user making the link.
     *
     * @param target
-    *   The place the link leads, and for a resource the access it grants.
+    *   The place the link leads, and for a resource the role it grants.
     *
     * @return
     *   An action yielding the new code.
@@ -177,9 +177,9 @@ final class LinkStore(tables: AuthTables):
     action.transactionally
 
   private def regrant(target: LinkTarget): DBIO[Unit] = target match
-    case LinkTarget.Joining(_)         => DBIO.unit
-    case LinkTarget.Sharing(_, access) =>
-      leadingTo(target).map(_.access).update(Some(access.code)).unit
+    case LinkTarget.Joining(_)       => DBIO.unit
+    case LinkTarget.Sharing(_, role) =>
+      leadingTo(target).map(_.role).update(Some(role.name)).unit
 
   /** Stores a link under a random free code, giving up after a few tries. */
   private def create
