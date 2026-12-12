@@ -5,20 +5,40 @@ import io.circe.Json
 import io.circe.syntax.*
 import munit.FunSuite
 
+/** The actions of the essays these tests name, one sent by a name of its own. */
+enum EssayAction extends Action.Named[EssayAction] derives Action.Names:
+
+  case View, Comment
+
+  case Publish
+
+  override def name: String = this match
+    case Publish => "release"
+    case _       => toString.toLowerCase
+
 class ActionSuite extends FunSuite:
 
-  private val view = Action.View
+  private type Standard = Action[Action.Standard]
+
+  private val view: Standard = Action.View
 
   test("actions go by codes, sharing nested in them, and back"):
-    List(
+    List[(Standard, String)](
       view                                       -> "view",
       Action.Share(view)                         -> "share(view)",
       Action.ShareAll(view)                      -> "share*(view)",
       Action.Share(Action.ShareAll(Action.Edit)) -> "share(share*(edit))",
     ).foreach((action, code) =>
       assertEquals(action.code, code)
-      assertEquals(Action.fromCode(code), Some(action))
-      assertEquals(action.asJson, Json.fromString(code)),
+      assertEquals(
+        Action.fromCode[Action.Standard](code),
+        Some(action),
+      )
+      assertEquals(action.asJson, Json.fromString(code))
+      assertEquals(
+        Json.fromString(code).as[Standard],
+        Right(action),
+      ),
     )
     List(
       "",
@@ -27,11 +47,83 @@ class ActionSuite extends FunSuite:
       "vi(ew",
       "share*view",
       "a*b",
-    ).foreach(code => assertEquals(Action.fromCode(code), None, code))
-    assert(Json.fromString("share(").as[Action].isLeft)
+      "comment",
+      "View",
+    ).foreach(code =>
+      assertEquals(
+        Action.fromCode[Action.Standard](code),
+        None,
+        code,
+      ),
+    )
+    assert(Json.fromString("share(").as[Standard].isLeft)
+    assert(Json.fromString("comment").as[Standard].isLeft)
+
+  test("an enumeration's cases are its kind's named actions, by name"):
+    assertEquals(
+      summon[Action.Names[EssayAction]].values,
+      List[Action.Named[EssayAction]](
+        EssayAction.View,
+        EssayAction.Comment,
+        EssayAction.Publish,
+      ),
+    )
+    assertEquals(EssayAction.Comment.name, "comment")
+    assertEquals(EssayAction.Comment.code, "comment")
+    assertEquals(EssayAction.Publish.code, "release")
+
+  test("an action is read back from its code among its kind's own alone"):
+    List[Action[EssayAction]](
+      EssayAction.View,
+      EssayAction.Comment,
+      EssayAction.Publish,
+      Action.Share(EssayAction.Comment),
+      Action.ShareAll(EssayAction.Publish),
+      Action.Share(Action.ShareAll(Action.Share(EssayAction.View))),
+    ).foreach(action =>
+      assertEquals(
+        Action.fromCode[EssayAction](action.code),
+        Some(action),
+        action.code,
+      )
+      assertEquals(
+        action.asJson.as[Action[EssayAction]],
+        Right(action),
+      ),
+    )
+    assertEquals(
+      Action.Share(Action.ShareAll(EssayAction.Publish)).code,
+      "share(share*(release))",
+    )
+    // Another kind's action, a case's own name once another is given, and
+    // sharing what the kind never names.
+    List(
+      "edit",
+      "publish",
+      "Comment",
+      "share(edit)",
+      "share*(share(delete))",
+    ).foreach(code =>
+      assertEquals(
+        Action.fromCode[EssayAction](code),
+        None,
+        code,
+      ),
+    )
+    assertEquals(
+      Action.fromCode[Action.Standard]("comment"),
+      None,
+    )
+
+  test("the action a share names is found at any depth"):
+    assertEquals(
+      Action.namedIn(Action.Share(Action.ShareAll(EssayAction.Comment))),
+      EssayAction.Comment,
+    )
+    assertEquals(Action.namedIn(view), Action.View)
 
   test("sharing at any depth covers sharing at every depth, and itself"):
-    val held = Set(Action.ShareAll(view))
+    val held = Set[Standard](Action.ShareAll(view))
     assert(Action.Share(view).coveredBy(held))
     assert(Action.Share(Action.Share(view)).coveredBy(held))
     assert(Action.Share(Action.ShareAll(view)).coveredBy(held))

@@ -9,8 +9,7 @@ import sttp.tapir.server.ServerEndpoint
 /**
   * A server of the endpoints in [[AccountApi]], backed by an
   * [[AccountService]]. Serve an account's managers beside it as
-  * `SharingEndpoints(sharing, Resource.userKind, SharingApi.of("accounts"),
-  * auth).grants`.
+  * `SharingEndpoints(sharing, ResourceKind.User, auth).grants`.
   *
   * @param accounts
   *   The service that answers the requests.

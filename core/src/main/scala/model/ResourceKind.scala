@@ -13,16 +13,15 @@ package model
   *   Role.Owner.owning(DocumentAction.values*),
   * )
   * }}}
-  * A kind makes its resources (`Document(id)`) and recognises them
-  * (`case Document(id)`), so its name is written nowhere else.
+  * A kind makes its resources (`Document(id)`) and recognises them (`case
+  * Document(id)`), so its name is written nowhere else.
   *
   * Whoever holds [[Action.Share]] of every action of a role may grant it, and
   * may withdraw a grant only they could have made. Every resource keeps someone
   * holding [[Action.ShareAll]] of every action its kind names: its owners.
   *
   * @tparam A
-  *   The type of the kind's named actions, an enumeration of
-  *   [[Action.Named]].
+  *   The kind's enumeration of named actions ([[Action.Named]]).
   *
   * @param name
   *   The name of the kind (e.g. `document`), which grants over its resources
@@ -32,7 +31,7 @@ package model
   *   The roles accepted, from the least to the most, each with the actions it
   *   means.
   */
-final case class ResourceKind[A]
+final case class ResourceKind[A <: Action.Named[A]]
   (
     name: String,
     roles: List[(Role, Set[Action[A]])],
@@ -70,8 +69,8 @@ final case class ResourceKind[A]
     * @return
     *   The resource as one of this kind, or `None` if it is of another.
     */
-  def of(resource: Resource[?]): Option[Resource[A]] = unapply(resource)
-    .map(apply)
+  def of(resource: Resource[?]): Option[Resource[A]] =
+    unapply(resource).map(apply)
 
   /**
     * The actions a role means over resources of this kind.
@@ -98,7 +97,10 @@ final case class ResourceKind[A]
   def accepts(role: Role): Boolean = roles.exists(_._1 == role)
 
   /** The actions this kind names itself, apart from sharing. */
-  def named: Set[Action.Named[A]] = roles.flatMap(_._2).map(Action.namedIn).toSet
+  def named: Set[Action.Named[A]] = roles
+    .flatMap(_._2)
+    .map(Action.namedIn)
+    .toSet
 
   /**
     * The roles whose actions cover an action.
@@ -163,7 +165,7 @@ object ResourceKind:
     * Declares a kind of resource by the roles it accepts.
     *
     * @tparam A
-    *   The type of the kind's named actions.
+    *   The kind's enumeration of named actions.
     *
     * @param name
     *   The name of the kind, which must never change once grants are stored.
@@ -175,8 +177,10 @@ object ResourceKind:
     * @return
     *   The kind.
     */
-  def of[A](name: String)(roles: (Role, Set[Action[A]])*): ResourceKind[A] =
-    ResourceKind(name, roles.toList)
+  def of[A <: Action.Named[A]]
+    (name: String)
+    (roles: (Role, Set[Action[A]])*)
+    : ResourceKind[A] = ResourceKind(name, roles.toList)
 
   /**
     * Declares a kind with the roles of most resources: [[Role.Viewer]] sees

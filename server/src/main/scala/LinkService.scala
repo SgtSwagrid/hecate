@@ -5,8 +5,8 @@ import cats.effect.{IO, Ref}
 import cats.effect.std.Console
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
-  AuthRefusal, Grant, InviteCode, LinkPreview, LinkTarget, Resource, Role,
-  Subject, User,
+  Action, AuthRefusal, Grant, InviteCode, LinkPreview, LinkTarget, Resource,
+  Role, Subject, User,
 }
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import slick.dbio.DBIO
@@ -63,8 +63,7 @@ final class LinkService
     links: LinkStore,
     groups: GroupStore,
     db: Transactor,
-    resources: Resource[?] => DBIO[Option[String]] = _ =>
-      DBIO.successful(None),
+    resources: Resource[?] => DBIO[Option[String]] = _ => DBIO.successful(None),
     report: Throwable => IO[Unit] = error => Console[IO].printStackTrace(error),
     guesses: Int = 20,
     window: FiniteDuration = 1.hour,
@@ -168,8 +167,12 @@ final class LinkService
     case LinkTarget.Sharing(resource, role) => covered(user, resource, role)
 
   /** Whether the user may already take every action a role would let them. */
-  private def covered[A]
-    (user: Long, resource: Resource[A], role: Role)
+  private def covered[A <: Action.Named[A]]
+    (
+      user: Long,
+      resource: Resource[A],
+      role: Role,
+    )
     : IO[Boolean] = grants
     .actions(user, resource)
     .map(held =>

@@ -1186,7 +1186,7 @@ enum EmailPurpose(val code: String):
   *   its resource and subject.
   *
   * @param resourceKind
-  *   The kind of the resource, as the host names it.
+  *   The name of the resource's kind.
   *
   * @param resourceId
   *   The identifier of the resource among those of its kind.

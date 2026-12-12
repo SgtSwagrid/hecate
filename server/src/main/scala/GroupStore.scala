@@ -1000,7 +1000,10 @@ final class GroupStore
     * and otherwise whoever the host decides.
     */
   private[server] def grantsChanged
-    (resource: Resource[?], formerly: Set[Long])
+    (
+      resource: Resource[?],
+      formerly: Set[Long],
+    )
     : IO[Affected] = resource match
     case ResourceKind.Group(id) => surroundings(Seq(id)).map(around =>
         Affected.Groups(
@@ -1120,7 +1123,10 @@ final class GroupStore
     *   An action yielding every resource now locked.
     */
   private def lockResources
-    (doomed: Seq[Long], locked: Set[Resource[?]])
+    (
+      doomed: Seq[Long],
+      locked: Set[Resource[?]],
+    )
     : DBIO[Set[Resource[?]]] = grants
     .ownedByAny(doomed.map(Subject.Group(_)))
     .flatMap(owned =>

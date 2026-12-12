@@ -20,9 +20,9 @@ import scala.deriving.Mirror
   * `share*(view)`.
   *
   * @tparam A
-  *   The type of the named actions of the kind of resource.
+  *   The kind's enumeration of named actions, each an [[Action.Named]] of it.
   */
-sealed trait Action[A]:
+sealed trait Action[A <: Action.Named[A]]:
 
   /** The code this action is sent as (e.g. `share(view)`). */
   final def code: String = this match
@@ -58,7 +58,7 @@ object Action:
     * @tparam A
     *   The enumeration itself.
     */
-  trait Named[A] extends Action[A]:
+  trait Named[A <: Named[A]] extends Action[A]:
 
     /**
       * The name the action is sent by: unless overridden, that of its case in
@@ -70,12 +70,12 @@ object Action:
     * A grant of another action to others.
     *
     * @tparam A
-    *   The type of the named actions of the kind of resource.
+    *   The kind's enumeration of named actions.
     *
     * @param action
     *   The action shared.
     */
-  final case class Share[A](action: Action[A]) extends Action[A]
+  final case class Share[A <: Named[A]](action: Action[A]) extends Action[A]
 
   /**
     * A grant of another action to others, and of the power to share it, at any
@@ -83,12 +83,12 @@ object Action:
     * and may share this too.
     *
     * @tparam A
-    *   The type of the named actions of the kind of resource.
+    *   The kind's enumeration of named actions.
     *
     * @param action
     *   The action shared.
     */
-  final case class ShareAll[A](action: Action[A]) extends Action[A]
+  final case class ShareAll[A <: Named[A]](action: Action[A]) extends Action[A]
 
   /**
     * The named actions of a kind of resource, all of them, by which an action
@@ -96,12 +96,12 @@ object Action:
     * (`derives Action.Names`).
     *
     * @tparam A
-    *   The type of the named actions.
+    *   The enumeration of named actions.
     *
     * @param values
     *   Every named action.
     */
-  final class Names[A](val values: List[Named[A]])
+  final class Names[A <: Named[A]](val values: List[Named[A]])
 
   object Names:
 
@@ -117,11 +117,12 @@ object Action:
       * @return
       *   The named actions.
       */
-    inline def derived[A](using mirror: Mirror.SumOf[A]): Names[A] = Names(
-      summonAll[Tuple.Map[mirror.MirroredElemTypes, ValueOf]]
-        .toList
-        .map(_.asInstanceOf[ValueOf[Named[A]]].value),
-    )
+    inline def derived[A <: Named[A]](using mirror: Mirror.SumOf[A]): Names[A] =
+      Names(
+        summonAll[Tuple.Map[mirror.MirroredElemTypes, ValueOf]]
+          .toList
+          .map(_.asInstanceOf[ValueOf[Named[A]]].value),
+      )
 
   /**
     * The named actions of most kinds of resource, and of groups and accounts:
@@ -148,7 +149,7 @@ object Action:
     * Finds an action by its [[Action.code]].
     *
     * @tparam A
-    *   The type of the named actions of the kind of resource.
+    *   The kind's enumeration of named actions.
     *
     * @param code
     *   The code of the action (e.g. `share(view)`).
@@ -159,7 +160,10 @@ object Action:
     * @return
     *   The action, or `None` if the code names none.
     */
-  def fromCode[A](code: String)(using names: Names[A]): Option[Action[A]] =
+  def fromCode[A <: Named[A]]
+    (code: String)
+    (using names: Names[A])
+    : Option[Action[A]] =
     def inner(prefix: String) = Option
       .when(code.startsWith(prefix) && code.endsWith(")"))(
         code.substring(prefix.length, code.length - 1),
@@ -175,7 +179,7 @@ object Action:
     * shares.
     *
     * @tparam A
-    *   The type of the named actions of the kind of resource.
+    *   The kind's enumeration of named actions.
     *
     * @param action
     *   The action.
@@ -183,12 +187,12 @@ object Action:
     * @return
     *   The named action within it.
     */
-  def namedIn[A](action: Action[A]): Named[A] = action match
+  def namedIn[A <: Named[A]](action: Action[A]): Named[A] = action match
     case named: Named[A] => named
     case Share(inner)    => namedIn(inner)
     case ShareAll(inner) => namedIn(inner)
 
-  given [A](using Names[A]): Codec[Action[A]] = Codec.from(
+  given [A <: Named[A]](using Names[A]): Codec[Action[A]] = Codec.from(
     Decoder
       .decodeString
       .emap(code => fromCode[A](code).toRight(s"Unknown action `$code`.")),
@@ -197,8 +201,9 @@ object Action:
 
   // Whether sharing `shared` at any depth covers `action`: sharing it, or
   // sharing (at one depth or any) anything it covers already.
-  private def reaches[A](shared: Action[A], action: Action[A]): Boolean =
-    action match
-      case Share(inner)    => inner == shared || reaches(shared, inner)
-      case ShareAll(inner) => inner == shared || reaches(shared, inner)
-      case _: Named[A]     => false
+  private def reaches[A <: Named[A]]
+    (shared: Action[A], action: Action[A])
+    : Boolean = action match
+    case Share(inner)    => inner == shared || reaches(shared, inner)
+    case ShareAll(inner) => inner == shared || reaches(shared, inner)
+    case _: Named[A]     => false

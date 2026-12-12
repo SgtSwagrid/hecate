@@ -8,6 +8,8 @@ import munit.FunSuite
 
 class InviteLinkSuite extends FunSuite:
 
+  private val books = ResourceKind.standard("book")
+
   test("a code is six hexadecimal digits, read without regard to case"):
     assertEquals(
       InviteCode.parse("3f9a2c"),
@@ -48,16 +50,16 @@ class InviteLinkSuite extends FunSuite:
       ),
     )
     assertEquals(
-      (LinkTarget.Sharing(Resource("book", 3), Role.Editor): LinkTarget).asJson,
+      (LinkTarget.Sharing(books(3), Role.Editor): LinkTarget).asJson,
       Json.obj(
         "kind"     -> "resource".asJson,
-        "resource" -> Resource("book", 3).asJson,
+        "resource" -> books(3).asJson,
         "role"     -> "editor".asJson,
       ),
     )
     List[LinkTarget](
       LinkTarget.Joining(7),
-      LinkTarget.Sharing(Resource("book", 3), Role.Viewer),
+      LinkTarget.Sharing(books(3), Role.Viewer),
     ).foreach(target =>
       assertEquals(
         decode[LinkTarget](target.asJson.noSpaces),

@@ -16,8 +16,9 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
 
 - `core` (`com.alecdorrington.hecate`, JVM + JS) - the model (`User`, `Caller`, `Group`, `Subject`, `Action`,
   `Role`, `ResourceKind`, `Grant`, `Resource`, `Permitted`, `Gated`, `AuthRefusal`), the wording of what the library says (`i18n/Wording`)
-  and `api/Protocol`, what every server and client agree on whatever serves the requests: the cookies' names, and
-  the bounds on the text a request carries.
+  and `api/Protocol`, what every server and client agree on whatever serves the requests: the cookies' names,
+  the bounds on the text a request carries, and the path a kind of resource is shared beneath
+  (`Protocol.sharingSegment`: the kind's name, but `groups` and `accounts` for the library's own).
 - `server` (`com.alecdorrington.hecate.server`) - password hashing, persistence and the services (`AuthService`,
   `GroupService`, `LinkService`, `SharingService`), which know nothing of HTTP: each request is a method taking the signed-in `User`
   and answering an `Answer[X]` (`IO[Either[AuthRefusal, X]]`), never a failed `IO` (`Failures` answers an
@@ -38,14 +39,31 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   Usernames are shown as chosen but matched in any letter case: `users.username_key` (unique) holds
   `Username.key` of the name, written by the table's own projection from `UserRow.username`, so every
   lookup by name filters on the key, never on `username`, and an update of the name updates both.
-  A group is a resource (`Resource.group`, kind `Resource.groupKind`, reserved): grants over it decide
+  A group is a resource (`Resource.group`, kind `ResourceKind.Group`, its name `Resource.groupKind` reserved): grants over it decide
   who manages it (`ResourceKind.Group`: `view` sees who is in it, `edit` changes that and the group,
   `delete` deletes it), its creator first its `owner`; there is no owner column, and to anyone who may
   not take the action asked a group is `GroupMissing`.
-  Grants are `(resource, subject, role)`. A `Role` is a name shared across kinds; each `ResourceKind`
-  (declared in code, registered with `GrantStore` at construction, which `require`s them sound) says
-  which roles it accepts and which `Action`s each means. Checks are `GrantStore.may(user, resource,
-  action)`/`actions`; nothing compares roles. Sharing is an action family: `Action.Share(a)` grants `a`,
+  Grants are `(resource, subject, role)`. A `Role` is a name shared across kinds; each `ResourceKind[A]`
+  (a value declared in code once, `ResourceKind.of(name)(role.means(...), role.owning(...))` or `standard(name)`,
+  registered with `GrantStore` at construction, which `require`s them sound: names unique, no role twice, an
+  owning role, and named actions' names distinct, non-empty and free of `(`, `)` and `*`) says
+  which roles it accepts and which of its actions each means. A kind's named actions are the cases of one
+  enumeration `A extends Action.Named[A] derives Action.Names` (`Action.Standard` is `View`/`Edit`/`Delete`, as
+  groups and accounts use), and `Action[A]`, `Resource[A]`, `ResourceKind[A]` and `Permitted[X, A]` carry that
+  type, always bounded `A <: Action.Named[A]`, so that an action is only ever asked of a resource whose kind
+  names it. A kind makes its resources (`Document(id)`) and recognises them (`case Document(id)`, `kind.of`):
+  `Resource`'s constructor is `private[hecate]` (`Resource.of` for rows and the wire), and outside the one
+  declaration of each kind and role nothing writes a kind, role or action as a string. A kind's and a role's
+  names are stored, so never change; an action's name (its case's, lower-cased) is sent but never stored.
+  Checks are typed, `GrantStore.may(user, resource, action)`/`actions`, with `accessible`/`actionsOver` and
+  the like taking the kind value (one not equal to the kind registered under its name confers nothing);
+  nothing compares roles. Whatever handles a resource of any kind (the services, the hosts' hooks, rows,
+  `Affected.Grants`, `Grant`, `LinkTarget.Sharing`) takes `Resource[?]`, and `GrantStore.kindOf` is the one
+  cast from the kind registered under a resource's name to that resource's `ResourceKind[A]`: add no other.
+  A `Resource[?]` passed to a generic method is captured, which satisfies the bound in a plain call but not
+  through an implicit class (`resource -> x`, `resource.asJson` fail to compile: write a tuple, or
+  `Encoder[Resource[?]]`), and `Set(Action.View)` is a `Set[Action.Standard]`, not the invariant
+  `Set[Action[Action.Standard]]` an API takes, so a set built with no expected type needs its type written. Sharing is an action family: `Action.Share(a)` grants `a`,
   `Share(Share(a))` grants that, `ShareAll(a)` is every depth (`Action.coveredBy`). A role may be granted
   by whoever shares each of its actions (`ResourceKind.mayGrant`), withdrawn or replaced only by whoever
   could have granted it, and an owner is a role sharing every named action at every depth
@@ -88,9 +106,9 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   per group or resource, each a random `InviteCode` (six hexadecimal digits, any case, always one of 0-9; a stored code
   no longer valid counts as no link, and `ensure` replaces it), and a link
   to a resource grants its role through `GrantStore.raise` (which keeps what already covers it), under the row lock the host's `resources` hook takes.
-  `SharingService` lets whoever shares any of a resource's actions, a group's included (by the host's `access` hook, else stored grants), see and change who
+  `SharingService` lets whoever shares any of a resource's actions, a group's included (by the host's `SharingService.Access` for its kind, at most one per kind and only for kinds registered, else stored grants), see and change who
   holds it and manage its link, under the same lock: a resource is never left without an owner
-  (`SharingService.orphans`, checked inside the locked transaction), no link grants a role that shares (`SharingByLink`), and only a subject
+  (`SharingService.orphans`, checked inside the locked transaction), no link grants a role that shares (`SharingByLink`, as for `relink` over a kind whose every role shares), and only a subject
   the sharer may address (`GrantStore.mayAddress`) is granted anything; a change to a group's grants is told as
   `Affected.Groups` (`GroupStore.grantsChanged`), as members see its owners. Deleting a group (`delete`) deletes it alone:
   each member group becomes a member of every group the deleted one was a member of (`lift`, over `GroupStore.bridged`,
@@ -101,10 +119,10 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   then the doomed group with every group it is a member of or holds (`lockAround`, grown until stable); sole ownership is
   read again under them, and a resource the hook no longer finds passes to nobody. An account takes the groups it alone
   owns, and those only such groups own (`GrantStore.soleGroupsOf`); a group someone else owns too survives.
-  An account is a resource too (`Resource.user`, kind `Resource.userKind`, reserved): grants over it decide
+  An account is a resource too (`Resource.user`, kind `ResourceKind.User`, its name `Resource.userKind` reserved): grants over it decide
   who *manages* it (`AccountService`, `AccountApi` at `/api/accounts`: `view` sees it, `edit` renames it, sets
   its password, suspends it and answers its invitations, `delete` deletes it (suspending and setting a password only by whoever could withdraw the user's own role over it, `AccountService.overruling`, so that an editor never shuts out a user who owns their account), and an `owner` shares it through
-  `SharingService`, served grants-only for kind `user`, which refuses invite links to accounts). Every user
+  `SharingService`, served grants-only for `ResourceKind.User`, which refuses invite links to accounts). Every user
   owns their own account (`UserStore.register`/`createGuest` grant it; `AuthTables.ownAccounts` grants it to
   any user whose account nobody holds anything over, as before accounts were owned); *managed* means someone else holds a
   grant over it. There is no release: owners make the user `owner` and step down, and
@@ -158,7 +176,7 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   `GuestsPaused`, uncounted, while everyone signed in is unaffected. Never let a guest be made without a
   code that leads somewhere, or it becomes a way round that counter.
 - `tapir` (`com.alecdorrington.hecate.tapir`, JVM + JS) - the Tapir endpoint descriptions (`AuthApi`, `GroupApi`,
-  `LinkApi`, `SharingApi.of(segment)` per kind of resource), and `Schemas`, public so that a host's own
+  `LinkApi`, `SharingApi.of(kind)` per kind of resource, beneath `Protocol.sharingSegment`), and `Schemas`, public so that a host's own
   endpoints carrying the model import them rather than derive their own (the hand-written codecs' shapes, as
   `Subject`'s and `Gated`'s, are described only here), whose schemas bound text as `Protocol` does;
   `SubjectPaths.path` is a subject in a path.
@@ -173,7 +191,7 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   `MAIL_FROM`), where a variable set to anything unusable configures nothing rather than a default. Only `smtp`
   depends on Jakarta Mail: keep it that way, so that a host sending mail any other way never needs it.
 - `client` (`com.alecdorrington.hecate.client`) - headless Laminar state (`AuthState`, `GroupsState`), and what a
-  view makes for itself and binds (`SharingState`, `InviteLinks`, `Recipients`). Every request to a secured
+  view makes for itself and binds (`SharingState`, given the kind whose resource it shares, `InviteLinks`, `Recipients`). Every request to a secured
   endpoint goes through `AuthState.outcome`/`explained`, which recheck the session on a refusal, as an ended
   session is refused with the same status as anything else. A request a state outliving every view makes goes
   through `Outcome.once` (or `Outcome.tracked`, which also marks it in flight), which lets go of it once it has

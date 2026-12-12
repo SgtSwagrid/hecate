@@ -54,7 +54,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         assert(created(0).password.length >= cheap.minPasswordLength)
         assertEquals(
           listed.map(_.map(account =>
-            (account.user, TestDb.role(Resource.userKind, account.actions)),
+            (account.user, TestDb.role(ResourceKind.User, account.actions)),
           )),
           Right(created.map(_.user -> Role.Owner)),
         )
@@ -288,7 +288,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         assert(kept.isDefined)
         assertEquals(
           refused,
-          Left(AuthRefusal.ResourceMissing("user")),
+          Left(AuthRefusal.ResourceMissing(Resource.userKind)),
         )
         assertEquals(deleted, Right(None))
         assertEquals(gone, None)
@@ -487,11 +487,11 @@ class ManagedAccountsSuite extends CatsEffectSuite:
       yield
         assertEquals(
           viewed,
-          Left(AuthRefusal.ResourceMissing("user")),
+          Left(AuthRefusal.ResourceMissing(Resource.userKind)),
         )
         assertEquals(
           hidden,
-          Left(AuthRefusal.ResourceMissing("user")),
+          Left(AuthRefusal.ResourceMissing(Resource.userKind)),
         )
         assertEquals(clash, Left(AuthRefusal.UsernameTaken))
         assertEquals(renamed, Right(User(ada.id, "Ada L")))
@@ -685,7 +685,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
           managers.map(_.map(manager =>
             (
               manager.value.subject,
-              TestDb.role(Resource.userKind, manager.actions),
+              TestDb.role(ResourceKind.User, manager.actions),
             ),
           )),
           Right(List(
@@ -695,7 +695,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         assertEquals(
           editDelete,
-          Left(AuthRefusal.ResourceMissing("user")),
+          Left(AuthRefusal.ResourceMissing(Resource.userKind)),
         )
         assertEquals(released, Right(()))
         assertEquals(after, Right(List.empty))
@@ -734,10 +734,10 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         own <- grants
           .actions(member.id, Resource.user(member.id))
-          .map(TestDb.roleOf(Resource.user(member.id).kind, _))
+          .map(TestDb.roleOf(ResourceKind.User, _))
         theirs <- grants
           .actions(coach.id, Resource.user(member.id))
-          .map(TestDb.roleOf(Resource.user(member.id).kind, _))
+          .map(TestDb.roleOf(ResourceKind.User, _))
         listed   <- service.list(member)
         selfEdit <- service.suspend(member, member.id, true)
         selfMade <- sharing.grant(
@@ -763,7 +763,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         assertEquals(selfMade, Right(()))
         assertEquals(
           linked.map(_ => ()),
-          Left(AuthRefusal.ResourceMissing("user")),
+          Left(AuthRefusal.ResourceMissing(Resource.userKind)),
         )
 
   test("an owner hands an account to someone else through sharing"):
@@ -1020,12 +1020,17 @@ object ManagedAccountsSuite:
         ),
       )
 
-    def grant(resource: Resource, user: User, role: Role): IO[Unit] =
-      grant(resource, Subject.User(user.id), role)
+    def grant
+      (
+        resource: Resource[?],
+        user: User,
+        role: Role,
+      )
+      : IO[Unit] = grant(resource, Subject.User(user.id), role)
 
     def grant
       (
-        resource: Resource,
+        resource: Resource[?],
         subject: Subject,
         role: Role,
       )

@@ -11,7 +11,7 @@ import io.circe.{Codec, Decoder, Encoder}
   *   The type of the value.
   *
   * @tparam A
-  *   The type of the named actions of the value's kind of resource.
+  *   The enumeration of named actions of the value's kind of resource.
   *
   * @param value
   *   The value.
@@ -19,7 +19,8 @@ import io.circe.{Codec, Decoder, Encoder}
   * @param actions
   *   The actions the reader may take over the value.
   */
-final case class Permitted[+X, A](value: X, actions: Set[Action[A]]):
+final case class Permitted[+X, A <: Action.Named[A]]
+  (value: X, actions: Set[Action[A]]):
 
   /**
     * Checks whether the reader may take an action.
@@ -34,8 +35,9 @@ final case class Permitted[+X, A](value: X, actions: Set[Action[A]]):
 
 object Permitted:
 
-  given [X : Encoder : Decoder, A : Action.Names]
-    : Codec.AsObject[Permitted[X, A]] =
-    Codec.forProduct2("value", "actions")(Permitted[X, A](_, _))(permitted =>
-      (permitted.value, permitted.actions),
-    )
+  given [
+    X : Encoder : Decoder,
+    A <: Action.Named[A] : Action.Names,
+  ]: Codec.AsObject[Permitted[X, A]] = Codec.forProduct2("value", "actions")(
+    Permitted[X, A](_, _),
+  )(permitted => (permitted.value, permitted.actions))

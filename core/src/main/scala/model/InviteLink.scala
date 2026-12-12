@@ -73,7 +73,7 @@ object LinkTarget:
   private def fields(target: LinkTarget): List[(String, Json)] = target match
     case Joining(groupId)        => List("groupId" -> groupId.asJson)
     case Sharing(resource, role) => List(
-        "resource" -> resource.asJson,
+        "resource" -> Encoder[Resource[?]].apply(resource),
         "role"     -> role.asJson,
       )
 

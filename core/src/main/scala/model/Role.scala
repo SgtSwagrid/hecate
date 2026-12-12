@@ -18,7 +18,7 @@ final case class Role(name: String):
     * Declares what this role means over resources of a kind.
     *
     * @tparam A
-    *   The type of the kind's named actions.
+    *   The kind's enumeration of named actions.
     *
     * @param actions
     *   The actions the role lets its holder take.
@@ -26,15 +26,15 @@ final case class Role(name: String):
     * @return
     *   The role with those actions, for [[ResourceKind.of]].
     */
-  def means[A](actions: Action[A]*): (Role, Set[Action[A]]) =
+  def means[A <: Action.Named[A]](actions: Action[A]*): (Role, Set[Action[A]]) =
     this -> actions.toSet
 
   /**
-    * Declares that this role owns resources of a kind: its holder takes each
-    * of the actions, and shares each at any depth.
+    * Declares that this role owns resources of a kind: its holder takes each of
+    * the actions, and shares each at any depth.
     *
     * @tparam A
-    *   The type of the kind's named actions.
+    *   The kind's enumeration of named actions.
     *
     * @param actions
     *   The actions the kind names, all of them.
@@ -43,8 +43,10 @@ final case class Role(name: String):
     *   The role with those actions and [[Action.ShareAll]] of each, for
     *   [[ResourceKind.of]].
     */
-  def owning[A](actions: Action[A]*): (Role, Set[Action[A]]) =
-    this -> (actions.toSet ++ actions.map(Action.ShareAll(_)))
+  def owning[A <: Action.Named[A]]
+    (actions: Action[A]*)
+    : (Role, Set[Action[A]]) = this ->
+    (actions.toSet ++ actions.map(Action.ShareAll(_)))
 
 object Role:
 

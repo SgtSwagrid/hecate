@@ -147,9 +147,11 @@ final class AccountStore
 
   private def refuseOrphans(doomed: Seq[Subject]): DBIO[Unit] = grants
     .ownedSolelyBy(doomed)
-    .map(_.filter:
-      case ResourceKind.Group(_) | ResourceKind.User(_) => false
-      case _                                            => true)
+    .map(
+      _.filter:
+        case ResourceKind.Group(_) | ResourceKind.User(_) => false
+        case _                                            => true,
+    )
     .flatMap(orphaned =>
       refuseUnless(
         orphaned.isEmpty,

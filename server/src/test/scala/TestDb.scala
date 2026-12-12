@@ -8,6 +8,10 @@ import slick.dbio.DBIO
 import slick.jdbc.H2Profile
 import slick.jdbc.H2Profile.api.*
 
+/** What may be done to a report: an action of its kind's own among them. */
+enum ReportAction extends Action.Named[ReportAction] derives Action.Names:
+  case Read, Publish
+
 /** A throwaway in-memory H2 database standing in for the host's. */
 final class TestDb(val underlying: Database) extends Transactor:
 
@@ -18,9 +22,24 @@ object TestDb:
 
   val tables: AuthTables = AuthTables(H2Profile)
 
-  /** The host's kinds of resource the tests grant over, each standard. */
-  lazy val kinds: Seq[ResourceKind] = Seq("document", "book", "folder", "note")
-    .map(ResourceKind.standard(_)) :+ essays
+  /** The documents the tests grant over, of a standard kind. */
+  val Document: ResourceKind[Action.Standard] =
+    ResourceKind.standard("document")
+
+  /** The books the tests grant over, of a standard kind. */
+  val Book: ResourceKind[Action.Standard] = ResourceKind.standard("book")
+
+  /** The folders the tests grant over, of a standard kind. */
+  val Folder: ResourceKind[Action.Standard] = ResourceKind.standard("folder")
+
+  /** The notes the tests grant over, of a standard kind. */
+  val Note: ResourceKind[Action.Standard] = ResourceKind.standard("note")
+
+  /** Planets, a kind no store of the tests registers. */
+  val Planet: ResourceKind[Action.Standard] = ResourceKind.standard("planet")
+
+  /** A role no kind of the tests accepts. */
+  val admin: Role = Role("admin")
 
   /** One who sees an essay and passes that on, but changes nothing. */
   val sharer: Role = Role("sharer")
@@ -33,41 +52,75 @@ object TestDb:
     * a sharer also shares seeing it, an editor changes it, a curator also
     * shares seeing and changing it, and an owner does anything.
     */
-  lazy val essays: ResourceKind =
-    val standard = ResourceKind.standard("essay")
-    ResourceKind(
-      "essay",
-      List(
-        Role.Viewer -> Set(Action.View),
-        sharer      -> Set(Action.View, Action.Share(Action.View)),
-        Role.Editor -> Set(Action.View, Action.Edit),
-        curator     -> Set(
-          Action.View,
-          Action.Edit,
-          Action.Share(Action.View),
-          Action.Share(Action.Edit),
-        ),
-        Role.Owner -> standard.actionsOf(Role.Owner),
-      ),
-    )
+  val Essay: ResourceKind[Action.Standard] = ResourceKind.of("essay")(
+    Role.Viewer.means(Action.View),
+    sharer.means(Action.View, Action.Share(Action.View)),
+    Role.Editor.means(Action.View, Action.Edit),
+    curator.means(
+      Action.View,
+      Action.Edit,
+      Action.Share(Action.View),
+      Action.Share(Action.Edit),
+    ),
+    Role.Owner.owning(Action.View, Action.Edit, Action.Delete),
+  )
+
+  /** One who reads a report and publishes it. */
+  val publisher: Role = Role("publisher")
+
+  /**
+    * Reports, whose actions are their own: a viewer reads one, a publisher also
+    * publishes it, and an owner does both and shares them.
+    */
+  val Report: ResourceKind[ReportAction] = ResourceKind.of("report")(
+    Role.Viewer.means(ReportAction.Read),
+    publisher.means(
+      ReportAction.Read,
+      ReportAction.Publish,
+    ),
+    Role.Owner.owning(ReportAction.values*),
+  )
+
+  /** Vaults, whose only role owns them, so that no link may grant one. */
+  val Vault: ResourceKind[Action.Standard] = ResourceKind.of("vault")(
+    Role.Owner.owning(Action.View, Action.Edit, Action.Delete),
+  )
+
+  /** The host's kinds of resource the tests grant over. */
+  val kinds: Seq[ResourceKind[?]] = Seq(
+    Document,
+    Book,
+    Folder,
+    Note,
+    Essay,
+    Report,
+    Vault,
+  )
 
   /**
     * The role of a kind whose actions are exactly those given, so that a test
     * may name what someone may do by role; `None` for no actions, and a role
     * named by the actions' codes if no role matches.
     */
-  def roleOf(kind: String, actions: Set[Action]): Option[Role] = Option.when(
-    actions.nonEmpty,
-  )(
-    (ResourceKind.Group +: ResourceKind.User +: kinds)
-      .find(_.name == kind)
-      .flatMap(_.roles.collectFirst { case (role, `actions`) => role })
+  def roleOf[A <: Action.Named[A]]
+    (
+      kind: ResourceKind[A],
+      actions: Set[Action[A]],
+    )
+    : Option[Role] = Option.when(actions.nonEmpty)(
+    kind
+      .roles
+      .collectFirst { case (role, `actions`) => role }
       .getOrElse(Role(actions.map(_.code).toList.sorted.mkString(","))),
   )
 
   /** As [[roleOf]], for actions known to be some. */
-  def role(kind: String, actions: Set[Action]): Role = roleOf(kind, actions)
-    .getOrElse(Role("none"))
+  def role[A <: Action.Named[A]]
+    (
+      kind: ResourceKind[A],
+      actions: Set[Action[A]],
+    )
+    : Role = roleOf(kind, actions).getOrElse(Role("none"))
 
   /** The grants of a database, over the tests' kinds of resource too. */
   def grantStore(db: Transactor): GrantStore = GrantStore(tables, db, kinds)

@@ -1,7 +1,10 @@
 package com.alecdorrington.hecate
 package tapir
 
-import com.alecdorrington.hecate.model.{Grant, InviteLink, Role, Subject}
+import com.alecdorrington.hecate.api.Protocol
+import com.alecdorrington.hecate.model.{
+  Grant, InviteLink, ResourceKind, Role, Subject,
+}
 import com.alecdorrington.hecate.tapir.Schemas.given
 import sttp.tapir.*
 import sttp.tapir.json.circe.*
@@ -53,15 +56,18 @@ object SharingApi:
     )
 
   /**
-    * The sharing endpoints beneath `/api/{segment}/{id}`.
+    * The sharing endpoints of a kind of resource, beneath `/api/{kind}/{id}` by
+    * the kind's name, or beneath `/api/groups/{id}` and `/api/accounts/{id}`
+    * for groups and accounts ([[Protocol.sharingSegment]]).
     *
-    * @param segment
-    *   The path segment of the kind of resource.
+    * @param kind
+    *   The kind of resource.
     *
     * @return
     *   The endpoints of that kind of resource.
     */
-  def of(segment: String): Endpoints =
+  def of(kind: ResourceKind[?]): Endpoints =
+    val segment    = Protocol.sharingSegment(kind)
     val grants     = "api" / segment / path[Long]("id") / "grants"
     val inviteLink = "api" / segment / path[Long]("id") / "invite-link"
     Endpoints(

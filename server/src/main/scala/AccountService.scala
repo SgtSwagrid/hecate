@@ -154,8 +154,8 @@ final class AccountService
     */
   def managers
     (user: User)
-    : Answer[List[Permitted[NamedSubject, Action.Standard]]] = failures
-    .attempt(db.run(
+    : Answer[List[Permitted[NamedSubject, Action.Standard]]] =
+    failures.attempt(db.run(
       grants
         .managersAt(
           ResourceKind.User,
@@ -459,7 +459,11 @@ final class AccountService
     * action over it, under its user's row lock.
     */
   private def managing[X]
-    (user: Long, account: Long, action: Action[Action.Standard])
+    (
+      user: Long,
+      account: Long,
+      action: Action[Action.Standard],
+    )
     (change: DBIO[X])
     : DBIO[X] =
     for
@@ -494,7 +498,11 @@ final class AccountService
     * anyone else, the account is missing.
     */
   private def permitted
-    (user: Long, account: Long, action: Action[Action.Standard])
+    (
+      user: Long,
+      account: Long,
+      action: Action[Action.Standard],
+    )
     : DBIO[Unit] =
     if user == account then DBIO.failed(AuthProblem(AuthRefusal.ManagingSelf))
     else

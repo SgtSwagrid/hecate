@@ -78,27 +78,115 @@ class SharingServiceSuite extends CatsEffectSuite:
       yield
         assertEquals(
           edited,
-          Left(AuthRefusal.MayNotShare("book")),
+          Left(AuthRefusal.MayNotShare(TestDb.Book.name)),
         )
         assertEquals(
           unseen,
-          Left(AuthRefusal.ResourceMissing("book")),
+          Left(AuthRefusal.ResourceMissing(TestDb.Book.name)),
         )
         assertEquals(
           taken,
-          Left(AuthRefusal.MayNotShare("book")),
+          Left(AuthRefusal.MayNotShare(TestDb.Book.name)),
         )
         assertEquals(held.map(_.size), Right(2))
 
-  test("a host's own access decides who may see a resource"):
-    served(access = Some((user, _) => IO.pure(Set(Action.View)))): world =>
+  test("a host's own access decides who may see a resource, kind by kind"):
+    served(access =
+      Seq(
+        SharingService.Access(
+          TestDb.Book,
+          (_, id) => IO.pure(if id == book.id then Set(Action.View) else Set()),
+        ),
+        SharingService.Access(
+          TestDb.Report,
+          (_, _) =>
+            IO.pure(Set(
+              ReportAction.Read,
+              ReportAction.Publish,
+            )),
+        ),
+      ),
+    ): world =>
       for
+        owner    <- world.owner
         stranger <- world.signUp("stranger")
-        seen     <- world.service.list(stranger, book)
-      yield assertEquals(
-        seen,
-        Left(AuthRefusal.MayNotShare("book")),
+        _      <- grant(world.grants, world.db)(essay, owner.person, Role.Owner)
+        seen   <- world.service.list(stranger, book)
+        other  <- world.service.list(stranger, lost)
+        read   <- world.service.list(stranger, report)
+        stored <- world.service.list(stranger, essay)
+        // The host's resolution stands in place of the stored grants.
+        owned <- world.service.list(owner, book)
+        kept  <- world.service.list(owner, essay)
+      yield
+        assertEquals(
+          seen,
+          Left(AuthRefusal.MayNotShare(TestDb.Book.name)),
+        )
+        assertEquals(
+          other,
+          Left(AuthRefusal.ResourceMissing(TestDb.Book.name)),
+        )
+        assertEquals(
+          read,
+          Left(AuthRefusal.MayNotShare(TestDb.Report.name)),
+        )
+        // A kind the host resolves nothing for goes by the stored grants.
+        assertEquals(
+          stored,
+          Left(AuthRefusal.ResourceMissing(TestDb.Essay.name)),
+        )
+        assertEquals(
+          owned,
+          Left(AuthRefusal.MayNotShare(TestDb.Book.name)),
+        )
+        assertEquals(kept.map(_.size), Right(1))
+
+  test("access is resolved once per kind, and only for kinds registered"):
+    def made(access: SharingService.Access[?]*): IO[Boolean] = TestDb
+      .open("sharing-access")
+      .use(db =>
+        IO(SharingService(
+          LinkStore(TestDb.tables),
+          TestDb.groupStore(db),
+          db,
+          named,
+          access = access,
+        )).attempt.map(_.isLeft),
       )
+    val books   = SharingService.Access(TestDb.Book, (_, _) => IO.pure(Set()))
+    val planets = SharingService.Access(TestDb.Planet, (_, _) => IO.pure(Set()))
+    val reports = SharingService.Access(TestDb.Report, (_, _) => IO.pure(Set()))
+    for
+      fine         <- made(books, reports)
+      twice        <- made(books, reports, books)
+      unregistered <- made(books, planets)
+    yield
+      assert(!fine)
+      assert(twice)
+      assert(unregistered)
+
+  test("a kind whose every role shares has no link to give"):
+    served(): world =>
+      for
+        owner <- world.signUp("owner")
+        _     <- grant(world.grants, world.db)(vault, owner.person, Role.Owner)
+        renewed <- world.service.relink(owner, vault)
+        set     <- world.service.setLink(owner, vault, Role.Owner)
+        viewer  <- world.service.setLink(owner, vault, Role.Viewer)
+        link    <- world.service.link(owner, vault)
+      yield
+        assertEquals(
+          renewed,
+          Left(AuthRefusal.SharingByLink),
+        )
+        assertEquals(set, Left(AuthRefusal.SharingByLink))
+        // A role the kind does not accept is none its owner may grant.
+        assertEquals(
+          viewer,
+          Left(AuthRefusal.MayNotShare(TestDb.Vault.name)),
+        )
+        assertEquals(link, Right(None))
 
   test("a resource is never left without an owner"):
     served(): world =>
@@ -115,11 +203,11 @@ class SharingServiceSuite extends CatsEffectSuite:
       yield
         assertEquals(
           leaving,
-          Left(AuthRefusal.LastOwner("book")),
+          Left(AuthRefusal.LastOwner(TestDb.Book.name)),
         )
         assertEquals(
           lowered,
-          Left(AuthRefusal.LastOwner("book")),
+          Left(AuthRefusal.LastOwner(TestDb.Book.name)),
         )
         assertEquals(handed, Right(()))
         assertEquals(
@@ -195,7 +283,7 @@ class SharingServiceSuite extends CatsEffectSuite:
         // Nothing links to a resource that no longer exists.
         assertEquals(
           made,
-          Left(AuthRefusal.ResourceMissing("book")),
+          Left(AuthRefusal.ResourceMissing(TestDb.Book.name)),
         )
         assertEquals(shownLost, Right(None))
 
@@ -244,7 +332,7 @@ class SharingServiceSuite extends CatsEffectSuite:
       yield
         assertEquals(
           kept,
-          Left(AuthRefusal.ResourceMissing("book")),
+          Left(AuthRefusal.ResourceMissing(TestDb.Book.name)),
         )
         assertEquals(
           held.map(_.map(grant => grant.subject -> grant.role)),
@@ -360,7 +448,7 @@ class SharingServiceSuite extends CatsEffectSuite:
           owner,
           essay,
           reader.person,
-          Role("admin"),
+          TestDb.admin,
         )
         // Whoever takes no action they may share sees no grants.
         unseen <- service.list(reader, essay)
@@ -372,36 +460,36 @@ class SharingServiceSuite extends CatsEffectSuite:
         assertEquals(seen, Right(()))
         assertEquals(
           edits,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(
           passedOn,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(raised, Right(()))
         assertEquals(
           withdrawn,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(
           lowered,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(
           unowned,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(
           owning,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(
           unknown,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(
           unseen,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(
           held.map(_.map(grant => grant.subject -> grant.role).toSet),
@@ -444,7 +532,7 @@ class SharingServiceSuite extends CatsEffectSuite:
         )
         assertEquals(
           editing,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(
           viewing.map(_.role),
@@ -453,21 +541,21 @@ class SharingServiceSuite extends CatsEffectSuite:
         assertEquals(raised.map(_.role), Right(Role.Editor))
         assertEquals(
           renewed,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(
           ended,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(
           lowered,
-          Left(AuthRefusal.MayNotShare("essay")),
+          Left(AuthRefusal.MayNotShare(TestDb.Essay.name)),
         )
         assertEquals(unlinked, Right(()))
 
   test("a resource of a kind the grants do not register is missing"):
     served(): world =>
-      val unknown = Resource("planet", 1)
+      val unknown = TestDb.Planet(1)
       for
         owner <- world.signUp("owner")
         made <- IO(world.grants.grant(Grant(unknown, owner.person, Role.Owner)))
@@ -477,25 +565,36 @@ class SharingServiceSuite extends CatsEffectSuite:
         assert(stored.isLeft, stored)
         assertEquals(
           seen,
-          Left(AuthRefusal.ResourceMissing("planet")),
+          Left(AuthRefusal.ResourceMissing(TestDb.Planet.name)),
         )
 
 object SharingServiceSuite:
 
   /** The resource the tests share, a book. */
-  private val book = Resource("book", 1)
+  private val book = TestDb.Book(1)
 
   /** A book that has been deleted, though a grant over it remains. */
-  private val lost = Resource("book", 2)
+  private val lost = TestDb.Book(2)
 
-  /** An essay, whose roles share without owning (see [[TestDb.essays]]). */
-  private val essay = Resource("essay", 1)
+  /** An essay, whose roles share without owning (see [[TestDb.Essay]]). */
+  private val essay = TestDb.Essay(1)
+
+  /** A report, whose actions are its kind's own (see [[TestDb.Report]]). */
+  private val report = TestDb.Report(1)
+
+  /** A vault, whose only role owns it (see [[TestDb.Vault]]). */
+  private val vault = TestDb.Vault(1)
 
   /** The names of the host's resources that still exist. */
-  private val names = Map(book -> "Dune", essay -> "On roles")
+  private val names = Map[Resource[?], String](
+    (book, "Dune"),
+    (essay, "On roles"),
+    (report, "Earnings"),
+    (vault, "Gringotts"),
+  )
 
   /** The host's lookup of a resource's name, which would lock its row. */
-  private val named: Resource => DBIO[Option[String]] =
+  private val named: Resource[?] => DBIO[Option[String]] =
     resource => DBIO.successful(names.get(resource))
 
   extension (user: User)
@@ -542,7 +641,7 @@ object SharingServiceSuite:
 
   /** Runs a check against the service over a fresh database. */
   private def served
-    (access: Option[(User, Resource) => IO[Set[Action]]] = None)
+    (access: Seq[SharingService.Access[?]] = Seq.empty)
     (check: World => IO[Unit])
     : IO[Unit] = TestDb
     .open(s"sharing-${ java.util.UUID.randomUUID }")

@@ -124,7 +124,7 @@ class GroupStoreSuite extends CatsEffectSuite:
         )
         val users    = UserStore(TestDb.tables, db)
         val grants   = TestDb.grantStore(db)
-        val document = Resource("document", 1)
+        val document = TestDb.Document(1)
         for
           owner    <- register(users, "manager")
           employee <- register(users, "employee")

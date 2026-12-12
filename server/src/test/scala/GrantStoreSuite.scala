@@ -9,10 +9,24 @@ import com.alecdorrington.hecate.model.{
 }
 import munit.CatsEffectSuite
 
+/** Actions sent by names of the tests' choosing, some of them unsound. */
+enum Misnamed
+  (override val name: String)
+  extends Action.Named[Misnamed] derives Action.Names:
+
+  case Read    extends Misnamed("read")
+  case Write   extends Misnamed("write")
+  case Peruse  extends Misnamed("read")
+  case Unnamed extends Misnamed("")
+  case Shared  extends Misnamed("share(read)")
+  case Starred extends Misnamed("re*ad")
+
 class GrantStoreSuite extends CatsEffectSuite:
 
-  private val document      = Resource("document", 1)
-  private val otherDocument = Resource("document", 2)
+  private val admin = TestDb.admin
+
+  private val document      = TestDb.Document(1)
+  private val otherDocument = TestDb.Document(2)
 
   private def withStore
     (name: String)
@@ -23,7 +37,7 @@ class GrantStoreSuite extends CatsEffectSuite:
 
   test("access is the highest grant reaching one's subjects, and no other"):
     withStore("access"): (grants, db) =>
-      val unreadable = Resource("document", 3)
+      val unreadable = TestDb.Document(3)
       for
         _ <- grant(grants, db)(document, Subject.User(1), Role.Viewer)
         _ <- grant(grants, db)(document, Subject.Group(10), Role.Owner)
@@ -31,34 +45,34 @@ class GrantStoreSuite extends CatsEffectSuite:
         _ <- db.run(
           TestDb.tables.grants += GrantRow(
             0,
-            "document",
+            TestDb.Document.name,
             unreadable.id,
-            "user",
+            Subject.userKind,
             1,
-            "admin",
+            admin.name,
           ),
         )
         highest <- db
           .run(grants.actionsHeld(reach(1, 10), document))
-          .map(TestDb.roleOf(document.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
         personal <- db
           .run(grants.actionsHeld(reach(1), document))
-          .map(TestDb.roleOf(document.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
         member <- db
           .run(grants.actionsHeld(reach(2, 10), document))
-          .map(TestDb.roleOf(document.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
         outside <- db
           .run(grants.actionsHeld(reach(2, 11), document))
-          .map(TestDb.roleOf(document.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
         namesake <- db
           .run(grants.actionsHeld(reach(10), document))
-          .map(TestDb.roleOf(document.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
         ungranted <- db
           .run(grants.actionsHeld(reach(1, 10), otherDocument))
-          .map(TestDb.roleOf(otherDocument.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
         unread <- db
           .run(grants.actionsHeld(reach(1), unreadable))
-          .map(TestDb.roleOf(unreadable.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
         over     <- grants.over(unreadable)
         stranded <- grants.unaccepted
       yield
@@ -74,16 +88,12 @@ class GrantStoreSuite extends CatsEffectSuite:
         // The host finds what confers nothing when it starts.
         assertEquals(
           stranded,
-          List(Grant(
-            unreadable,
-            Subject.User(1),
-            Role("admin"),
-          )),
+          List(Grant(unreadable, Subject.User(1), admin)),
         )
 
   test("a kind's roles mean its actions, and sharing at any depth covers all"):
     withStore("actions"): (grants, db) =>
-      val essay = Resource("essay", 1)
+      val essay = TestDb.Essay(1)
       for
         _        <- grant(grants, db)(essay, Subject.User(1), TestDb.curator)
         _        <- grant(grants, db)(essay, Subject.User(2), Role.Owner)
@@ -101,12 +111,12 @@ class GrantStoreSuite extends CatsEffectSuite:
         )
         sharers  <- grants.holders(essay, Action.Share(Action.View))
         deleters <- grants.holders(essay, Action.Delete)
-        editable <- grants.accessible(1, "essay", Action.Edit)
-        over     <- grants.actionsOver(1, "essay")
+        editable <- grants.accessible(1, TestDb.Essay, Action.Edit)
+        over     <- grants.actionsOver(1, TestDb.Essay)
       yield
         assertEquals(
           curated,
-          TestDb.essays.actionsOf(TestDb.curator),
+          TestDb.Essay.actionsOf(TestDb.curator),
         )
         assert(mayShare)
         assert(!deeper)
@@ -116,9 +126,102 @@ class GrantStoreSuite extends CatsEffectSuite:
         assertEquals(editable, Set(1L))
         assertEquals(over, Map(1L -> curated))
 
+  test("a kind's own actions are checked over its resources, and no other's"):
+    withStore("own-actions"): (grants, db) =>
+      val report = TestDb.Report(1)
+      for
+        _ <- grant(grants, db)(
+          report,
+          Subject.User(1),
+          TestDb.publisher,
+        )
+        _         <- grant(grants, db)(report, Subject.User(2), Role.Viewer)
+        _         <- grant(grants, db)(report, Subject.Group(3), Role.Owner)
+        publishes <- grants.may(1, report, ReportAction.Publish)
+        reads     <- grants.may(2, report, ReportAction.Read)
+        barred    <- grants.may(2, report, ReportAction.Publish)
+        shares    <- grants.may(
+          1,
+          report,
+          Action.Share(ReportAction.Read),
+        )
+        held        <- grants.actions(1, report)
+        publishable <- grants.accessible(1, TestDb.Report, ReportAction.Publish)
+        unpublishable <-
+          grants.accessible(2, TestDb.Report, ReportAction.Publish)
+        publishers <- grants.holders(report, ReportAction.Publish)
+        everyone   <- grants.holders(report)
+        over       <- grants.actionsOver(2, TestDb.Report)
+        listed     <- grants.overAll(TestDb.Report, List(1L))
+      yield
+        assert(publishes && reads)
+        assert(!barred && !shares)
+        assertEquals(
+          held,
+          Set[Action[ReportAction]](
+            ReportAction.Read,
+            ReportAction.Publish,
+          ),
+        )
+        assertEquals(publishable, Set(1L))
+        assertEquals(unpublishable, Set.empty[Long])
+        assertEquals(publishers, Set(1L))
+        assertEquals(everyone, Set(1L, 2L))
+        assertEquals(
+          over,
+          Map(1L -> Set[Action[ReportAction]](ReportAction.Read)),
+        )
+        assertEquals(listed.size, 3)
+        // An action is asked of a resource only if its kind names it.
+        assertEquals(
+          compileErrors("grants.may(1, report, ReportAction.Read)"),
+          "",
+        )
+        assert(compileErrors("grants.may(1, report, Action.Edit)").nonEmpty)
+        assert(
+          compileErrors("grants.may(1, document, ReportAction.Read)").nonEmpty,
+        )
+        assert(
+          compileErrors("grants.accessible(1, TestDb.Report, Action.View)")
+            .nonEmpty,
+        )
+
+  test("a kind confers nothing unless it is the one registered by its name"):
+    withStore("registered"): (grants, db) =>
+      // Reports as some other code might declare them, never registered.
+      val impostor = ResourceKind.of(TestDb.Report.name)(
+        Role.Owner.owning(ReportAction.Read),
+      )
+      for
+        _ <- grant(grants, db)(
+          TestDb.Report(1),
+          Subject.User(1),
+          Role.Owner,
+        )
+        real     <- grants.accessible(1, TestDb.Report, ReportAction.Read)
+        other    <- grants.accessible(1, impostor, ReportAction.Read)
+        over     <- grants.actionsOver(1, impostor)
+        unknown  <- grants.accessible(1, TestDb.Planet, Action.View)
+        unlisted <- grants.overAll(TestDb.Planet, List(1L))
+      yield
+        assertEquals(real, Set(1L))
+        assertEquals(other, Set.empty[Long])
+        assertEquals(over, Map.empty)
+        assertEquals(unknown, Set.empty[Long])
+        assertEquals(unlisted, List.empty)
+        assert(grants.accepts(TestDb.Report, TestDb.publisher))
+        assert(!grants.accepts(TestDb.Report, TestDb.curator))
+        assert(!grants.accepts(impostor, Role.Owner))
+        assert(!grants.accepts(TestDb.Planet, Role.Owner))
+        assertEquals(
+          grants.kind(TestDb.Report.name),
+          Some(TestDb.Report),
+        )
+        assertEquals(grants.kind(TestDb.Planet.name), None)
+
   test("a role is raised only to more, and a role not accepted is refused"):
     withStore("raise"): (grants, db) =>
-      val essay = Resource("essay", 1)
+      val essay = TestDb.Essay(1)
       val one   = Subject.User(1)
       for
         _      <- db.run(grants.raise(Grant(essay, one, TestDb.curator)))
@@ -130,11 +233,9 @@ class GrantStoreSuite extends CatsEffectSuite:
         _ <- db.run(grants.grant(Grant(essay, Subject.User(2), TestDb.sharer)))
         _ <- db.run(grants.raise(Grant(essay, Subject.User(2), Role.Editor)))
         apart   <- grants.over(essay)
-        refused <- db
-          .run(grants.grant(Grant(essay, one, Role("admin"))))
-          .attempt
+        refused <- db.run(grants.grant(Grant(essay, one, admin))).attempt
         unknown <- db
-          .run(grants.raise(Grant(Resource("planet", 1), one, Role.Owner)))
+          .run(grants.raise(Grant(TestDb.Planet(1), one, Role.Owner)))
           .attempt
       yield
         assertEquals(kept.map(_.role), List(TestDb.curator))
@@ -153,28 +254,54 @@ class GrantStoreSuite extends CatsEffectSuite:
     TestDb
       .open("grants-kinds")
       .use: db =>
-        def made(kinds: ResourceKind*) =
+        def made(kinds: ResourceKind[?]*) =
           IO(GrantStore(TestDb.tables, db, kinds)).attempt.map(_.isLeft)
-        val owner = ResourceKind.standard("x").roles.last
+        val owner = Role.Owner.owning(Action.View, Action.Edit, Action.Delete)
         for
           twice <- made(
             ResourceKind.standard("x"),
             ResourceKind.standard("x"),
           )
-          builtIn <- made(ResourceKind.standard("group"))
-          former  <- made(ResourceKind(
-            "x",
-            List(Role("view") -> Set(Action.View), owner),
-          ))
-          unowned <- made(ResourceKind(
-            "x",
-            List(Role.Viewer -> Set(Action.View)),
-          ))
-          repeated <- made(ResourceKind("x", List(owner, owner)))
+          builtIn <- made(ResourceKind.standard(Resource.groupKind))
+          account <- made(ResourceKind.standard(Resource.userKind))
+          former  <-
+            made(ResourceKind.of("x")(Role("view").means(Action.View), owner))
+          unowned  <- made(ResourceKind.of("x")(Role.Viewer.means(Action.View)))
+          repeated <- made(ResourceKind.of("x")(owner, owner))
+          unnamed  <- made(ResourceKind.standard(""))
           fine     <- made(ResourceKind.standard("x"))
         yield
-          assert(twice && builtIn && former && unowned && repeated)
+          assert(twice && builtIn && account && former && unowned && repeated)
+          assert(unnamed)
           assert(!fine)
+
+  test("kinds are refused whose actions' names clash or read as sharing"):
+    TestDb
+      .open("grants-actions")
+      .use: db =>
+        def made(actions: Misnamed*) = IO(GrantStore(
+          TestDb.tables,
+          db,
+          Seq(ResourceKind.of("x")(Role.Owner.owning(actions*))),
+        )).attempt.map(_.left.toOption.map(_.getMessage))
+        for
+          fine    <- made(Misnamed.Read, Misnamed.Write)
+          alike   <- made(Misnamed.Read, Misnamed.Peruse)
+          unnamed <- made(Misnamed.Read, Misnamed.Unnamed)
+          shared  <- made(Misnamed.Shared)
+          starred <- made(Misnamed.Write, Misnamed.Starred)
+        yield
+          assertEquals(fine, None)
+          assert(
+            alike.exists(_.contains("two actions alike")),
+            alike,
+          )
+          List(unnamed, shared, starred).foreach(refused =>
+            assert(
+              refused.exists(_.contains("name an action")),
+              refused,
+            ),
+          )
 
   test("regranting replaces one's access, and revoking it spares others"):
     withStore("regrant"): (grants, db) =>
@@ -184,15 +311,15 @@ class GrantStoreSuite extends CatsEffectSuite:
         _      <- grant(grants, db)(document, Subject.User(2), Role.Editor)
         access <- db
           .run(grants.actionsHeld(reach(1), document))
-          .map(TestDb.roleOf(document.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
         all  <- grants.over(document)
         _    <- db.run(grants.revoke(document, Subject.User(1)))
         gone <- db
           .run(grants.actionsHeld(reach(1), document))
-          .map(TestDb.roleOf(document.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
         kept <- db
           .run(grants.actionsHeld(reach(2), document))
-          .map(TestDb.roleOf(document.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
       yield
         assertEquals(access, Some(Role.Viewer))
         assertEquals(
@@ -207,7 +334,7 @@ class GrantStoreSuite extends CatsEffectSuite:
 
   test("revoking over a resource, or what subjects hold, spares the rest"):
     withStore("revoke"): (grants, db) =>
-      val thirdDocument = Resource("document", 3)
+      val thirdDocument = TestDb.Document(3)
       for
         _ <- grant(grants, db)(
           document,
@@ -261,17 +388,17 @@ class GrantStoreSuite extends CatsEffectSuite:
           Role.Viewer,
         )
         _ <- grant(grants, db)(
-          Resource("document", 3),
+          TestDb.Document(3),
           Subject.User(2),
           Role.Owner,
         )
         _ <- grant(grants, db)(
-          Resource("folder", 1),
+          TestDb.Folder(1),
           Subject.User(3),
           Role.Owner,
         )
-        both <- grants.overAll("document", List(1L, 2L, 2L))
-        none <- grants.overAll("document", Nil)
+        both <- grants.overAll(TestDb.Document, List(1L, 2L, 2L))
+        none <- grants.overAll(TestDb.Document, Nil)
       yield
         assertEquals(
           both.toSet,
@@ -297,19 +424,27 @@ class GrantStoreSuite extends CatsEffectSuite:
           Role.Editor,
         )
         _ <- grant(grants, db)(
-          Resource("folder", 3),
+          TestDb.Folder(3),
           Subject.User(1),
           Role.Owner,
         )
         held <- db
-          .run(grants.actionsOverOf(reach(1, 10), "document"))
-          .map(_.view.mapValues(TestDb.role("document", _)).toMap)
-        owns <-
-          db.run(grants.accessibleAt(reach(1, 10), "document", Action.Delete))
-        edits <-
-          db.run(grants.accessibleAt(reach(1, 10), "document", Action.Edit))
-        views  <- db.run(grants.accessibleAt(reach(1), "document", Action.View))
-        others <- db.run(grants.accessibleAt(reach(2), "document", Action.View))
+          .run(grants.actionsOverOf(reach(1, 10), TestDb.Document))
+          .map(_.view.mapValues(TestDb.role(TestDb.Document, _)).toMap)
+        owns <- db.run(grants.accessibleAt(
+          reach(1, 10),
+          TestDb.Document,
+          Action.Delete,
+        ))
+        edits <- db.run(grants.accessibleAt(
+          reach(1, 10),
+          TestDb.Document,
+          Action.Edit,
+        ))
+        views <-
+          db.run(grants.accessibleAt(reach(1), TestDb.Document, Action.View))
+        others <-
+          db.run(grants.accessibleAt(reach(2), TestDb.Document, Action.View))
       yield
         assertEquals(
           held,
@@ -352,10 +487,10 @@ class GrantStoreSuite extends CatsEffectSuite:
           )
           down <- grants
             .actions(inner.id, document)
-            .map(TestDb.roleOf(document.kind, _))
+            .map(TestDb.roleOf(TestDb.Document, _))
           up <- grants
             .actions(outer.id, otherDocument)
-            .map(TestDb.roleOf(otherDocument.kind, _))
+            .map(TestDb.roleOf(TestDb.Document, _))
         yield
           assertEquals(down, Some(Role.Viewer))
           assertEquals(up, None)
@@ -383,12 +518,12 @@ class GrantStoreSuite extends CatsEffectSuite:
           )
           pending <- grants
             .actions(employee.id, document)
-            .map(TestDb.roleOf(document.kind, _))
+            .map(TestDb.roleOf(TestDb.Document, _))
           invited  <- groups.invitations(employee.id)
           _        <- groups.decline(employee.id, invited.head.id)
           declined <- grants
             .actions(employee.id, document)
-            .map(TestDb.roleOf(document.kind, _))
+            .map(TestDb.roleOf(TestDb.Document, _))
           _ <- groups.invite(
             owner.id,
             team.id,
@@ -398,7 +533,7 @@ class GrantStoreSuite extends CatsEffectSuite:
           _        <- groups.accept(employee.id, again.head.id)
           accepted <- grants
             .actions(employee.id, document)
-            .map(TestDb.roleOf(document.kind, _))
+            .map(TestDb.roleOf(TestDb.Document, _))
         yield
           assertEquals(pending, None)
           assertEquals(declined, None)
@@ -407,9 +542,9 @@ class GrantStoreSuite extends CatsEffectSuite:
   test("one owns solely what nobody else owns, and alone what nobody holds"):
     withStore("sole"): (grants, db) =>
       val give_         = grant(grants, db)
-      val thirdDocument = Resource("document", 3)
-      val notes         = Resource("note", 1)
-      val shared        = Resource("folder", 7)
+      val thirdDocument = TestDb.Document(3)
+      val notes         = TestDb.Note(1)
+      val shared        = TestDb.Folder(7)
       for
         _ <- give_(document, Subject.User(1), Role.Owner)
         _ <- give_(
@@ -433,12 +568,12 @@ class GrantStoreSuite extends CatsEffectSuite:
           Role.Viewer,
         )
         _ <- give_(
-          Resource("folder", 5),
+          TestDb.Folder(5),
           Subject.User(1),
           Role.Editor,
         )
         _ <- give_(
-          Resource("folder", 6),
+          TestDb.Folder(6),
           Subject.User(3),
           Role.Owner,
         )
@@ -447,19 +582,19 @@ class GrantStoreSuite extends CatsEffectSuite:
         _     <- give_(shared, Subject.Group(1), Role.Owner)
         _     <- give_(notes, Subject.User(1), Role.Owner)
         sole  <- db.run(grants.ownedSolelyBy(Seq(Subject.User(1))))
-        alone <- db.run(grants.ownedAlone(1, "document").result)
-        none  <- db.run(grants.ownedAlone(2, "document").result)
+        alone <- db.run(grants.ownedAlone(1, TestDb.Document).result)
+        none  <- db.run(grants.ownedAlone(2, TestDb.Document).result)
       yield
         assertEquals(
           sole.toSet,
-          Set(document, thirdDocument, notes),
+          Set[Resource[?]](document, thirdDocument, notes),
         )
         assertEquals(alone, Seq(document.id))
         assertEquals(none, Seq.empty)
 
   test("a transaction reads the grants over a resource, its own included"):
     withStore("granted"): (grants, db) =>
-      val third = Resource("document", 3)
+      val third = TestDb.Document(3)
       val write = grants.grant(Grant(third, Subject.User(1), Role.Editor))
       for
         _ <- grant(grants, db)(document, Subject.User(1), Role.Owner)

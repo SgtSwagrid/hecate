@@ -92,13 +92,36 @@ object Schemas:
     .description("The name of a role, such as `viewer`, `editor` or `owner`.")
 
   /** The schema of an action as its codec sends it: its code. */
-  given Schema[Action] = Schema
-    .string[Action]
+  given [A <: Action.Named[A]]: Schema[Action[A]] = Schema
+    .string[Action[A]]
     .description(
       "The code of an action, such as `view`, `share(view)` or `share*(view)`.",
     )
 
-  given Schema[Resource]   = Schema.derived
+  /**
+    * The schema of a resource of any kind as its codec sends it: its kind's
+    * name, then its id.
+    */
+  given anyResource: Schema[Resource[?]] = Schema(
+    SchemaType.SProduct(List(
+      SchemaType.SProductField[Resource[?], String](
+        FieldName("kind"),
+        bounded(maxNameLength),
+        resource => Some(resource.kind),
+      ),
+      SchemaType.SProductField[Resource[?], Long](
+        FieldName("id"),
+        Schema.schemaForLong,
+        resource => Some(resource.id),
+      ),
+    )),
+    Some(Schema.SName("Resource")),
+  )
+
+  /** The schema of a resource of one kind, the same as of any. */
+  given [A <: Action.Named[A]]: Schema[Resource[A]] =
+    anyResource.as[Resource[A]]
+
   given Schema[InviteLink] = Schema.derived
 
   /** The schema of a subject as its codec sends it: its kind, then its id. */
@@ -145,7 +168,8 @@ object Schemas:
     .modify(_.password)(_ => bounded(maxPasswordLength))
 
   /** The schema of a value beside its reader's access. */
-  given [X : Schema]: Schema[Permitted[X]] = Schema.derived
+  given [X : Schema, A <: Action.Named[A]]: Schema[Permitted[X, A]] =
+    Schema.derived
 
   /** The schema of a gated part: its `state`, with its `value` when shown. */
   given [X](using inner: Schema[X]): Schema[Gated[X]] = Schema(

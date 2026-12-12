@@ -12,7 +12,7 @@ import io.circe.Codec
   * is a `Resource[?]` until its kind recognises it.
   *
   * @tparam A
-  *   The type of the named actions of the resource's kind.
+  *   The enumeration of named actions of the resource's kind.
   *
   * @param kind
   *   The name of the resource's kind (e.g. `document`).
@@ -20,7 +20,10 @@ import io.circe.Codec
   * @param id
   *   The identifier of the resource among those of its kind.
   */
-final case class Resource[A] private[hecate] (kind: String, id: Long)
+final case class Resource[A <: Action.Named[A]] private[hecate] (
+  kind: String,
+  id: Long,
+)
 
 object Resource:
 
@@ -65,15 +68,16 @@ object Resource:
     * its kind to recognise.
     */
   private[hecate] def of(kind: String, id: Long): Resource[?] =
-    Resource[Any](kind, id)
+    // The type of its actions is unknown until its kind recognises it, so
+    // the one given here stands for none, and is forgotten at once.
+    Resource[Action.Standard](kind, id)
 
   /** The codec of a resource whose kind is yet to recognise it. */
-  given any: Codec.AsObject[Resource[?]] =
-    Codec.forProduct2("kind", "id")(of)(resource =>
-      (resource.kind, resource.id),
-    )
+  given any: Codec.AsObject[Resource[?]] = Codec.forProduct2("kind", "id")(of)(
+    resource => (resource.kind, resource.id),
+  )
 
-  given [A]: Codec.AsObject[Resource[A]] =
+  given [A <: Action.Named[A]]: Codec.AsObject[Resource[A]] =
     Codec.forProduct2("kind", "id")(Resource[A](_, _))(resource =>
       (resource.kind, resource.id),
     )

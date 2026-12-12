@@ -70,6 +70,7 @@ final class LinkStore(tables: AuthTables):
     *   An action yielding the link, or `None`.
     */
   def over(resource: Resource[?]): DBIO[Option[InviteLink]] = to(
+    // The role only completes the key, as a link is found by its resource.
     LinkTarget.Sharing(resource, Role.Viewer),
   ).map(_.flatMap(row =>
     row

@@ -3,8 +3,8 @@ package client
 
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  AccountCreation, CreatedAccount, ManagedAccount, NamedSubject, Password,
-  PasswordSet, Permitted, UsernameChange,
+  AccountCreation, Action, CreatedAccount, ManagedAccount, NamedSubject,
+  Password, PasswordSet, Permitted, UsernameChange,
 }
 import com.raquo.laminar.api.L.*
 import io.circe.Decoder
@@ -17,7 +17,8 @@ import scala.concurrent.ExecutionContext.Implicits.global
   * `/api/auth/managers` and, for an account's invitations, `/api/invitations`.
   * Every command refetches both lists, as does any change of signed-in user,
   * and a refused read leaves its list empty. An account's managers are changed
-  * through a [[SharingState]] of the segment `accounts`.
+  * through a [[SharingState]] of the kind
+  * [[com.alecdorrington.hecate.model.ResourceKind.User]].
   *
   * @param auth
   *   The sign-in state of the user managing the accounts.
@@ -50,8 +51,8 @@ final class AccountsState
     * Whoever manages the signed-in user's own account, owners first; none for
     * an account they manage alone.
     */
-  val managers: Signal[List[Permitted[NamedSubject]]] =
-    listed[Permitted[NamedSubject]]("/api/auth/managers")
+  val managers: Signal[List[Permitted[NamedSubject, Action.Standard]]] =
+    listed[Permitted[NamedSubject, Action.Standard]]("/api/auth/managers")
 
   /**
     * The passwords anyone else set for the signed-in user's own account, newest
