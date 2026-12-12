@@ -51,5 +51,9 @@ class PermittedSuite extends FunSuite:
     )
     assert(essay.may(Action.Share(EssayAction.Publish)))
     assert(!essay.may(EssayAction.Publish))
-    // Actions of another kind are no actions of this one.
-    assert(essay.asJson.as[Permitted[String, Action.Standard]].isLeft)
+    // Actions of another kind are no actions of this one: read as it, the
+    // value lets its reader do nothing, as a set leaves out what is unknown.
+    assertEquals(
+      essay.asJson.as[Permitted[String, Action.Standard]].map(_.actions),
+      Right(Set.empty[Action[Action.Standard]]),
+    )

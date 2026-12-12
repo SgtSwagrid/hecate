@@ -148,11 +148,22 @@ class ResourceKindSuite extends FunSuite:
 
   test("a resource is sent by its kind's name and its id, and back"):
     val sent = Json.obj("kind" -> "essay".asJson, "id" -> 7.asJson)
-    assertEquals(essays(7).asJson, sent)
+    assertEquals(essays.codec(essays(7)), sent)
     assertEquals(
-      sent.as[Resource[EssayAction]],
+      sent.as(using essays.codec),
       Right(essays(7)),
     )
+    // A kind reads none but its own, even one of the same actions: an account
+    // named in a document's place is refused, never taken for a document.
+    val account = Json.obj("kind" -> "user".asJson, "id" -> 7.asJson)
+    assert(account.as(using standard.codec).isLeft)
+    assert(account.as(using essays.codec).isLeft)
+    assertEquals(
+      account.as(using ResourceKind.User.codec),
+      Right(Resource.user(7)),
+    )
+    // Nothing reads a resource as of a kind without that kind.
+    assert(compileErrors("sent.as[Resource[EssayAction]]").nonEmpty)
     // One of a kind yet unknown is recognised by its kind once read.
     val read = sent.as[Resource[?]]
     assertEquals(read.map(_.kind), Right("essay"))

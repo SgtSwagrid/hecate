@@ -9,11 +9,12 @@ import scala.deriving.Mirror
   * Something a user may do to a resource of one kind. A kind of resource names
   * its own actions, the cases of an enumeration ([[Action.Named]]), and an
   * action is tied to its kind by that type, so that asking whether a user may
-  * do to a resource what its kind never names does not compile. Sharing an
-  * action is an action too, and so is sharing that, without end:
-  * [[Action.Share]] lets its holder grant one action to others, and
-  * [[Action.ShareAll]] lets them grant it, the power to share it, and so on at
-  * any depth.
+  * do to a resource an action of another kind's enumeration does not compile
+  * (kinds sharing one enumeration, as those of [[Action.Standard]] do, are not
+  * told apart by it). Sharing an action is an action too, and so is sharing
+  * that, without end: [[Action.Share]] lets its holder grant one action to
+  * others, and [[Action.ShareAll]] lets them grant it, the power to share it,
+  * and so on at any depth.
   *
   * Actions are sent by [[code]], and never stored: a named action by its name
   * (e.g. `view`), sharing as `share(view)`, and sharing at any depth as
@@ -59,12 +60,17 @@ object Action:
     *   The enumeration itself.
     */
   trait Named[A <: Named[A]] extends Action[A]:
+    self: A =>
 
     /**
-      * The name the action is sent by: unless overridden, that of its case in
-      * lower case (e.g. `view`). It holds no parentheses or asterisks.
+      * The name the action is sent by: unless overridden, that of its case with
+      * its capitals `A` to `Z` in lower case (e.g. `view`), alike in every
+      * locale and in a browser. It holds no parentheses or asterisks.
       */
-    def name: String = toString.toLowerCase
+    def name: String = toString.map(letter =>
+      if letter >= 'A' && letter <= 'Z' then (letter + ('a' - 'A')).toChar
+      else letter,
+    )
 
   /**
     * A grant of another action to others.
@@ -198,6 +204,15 @@ object Action:
       .emap(code => fromCode[A](code).toRight(s"Unknown action `$code`.")),
     Encoder.encodeString.contramap(_.code),
   )
+
+  /**
+    * Reads the actions a reader may take, leaving out any it does not know: a
+    * browser still running an earlier version is sent an action named since,
+    * and may go on with those it has, as holding fewer permits nothing more.
+    */
+  given [A <: Named[A]](using Names[A]): Decoder[Set[Action[A]]] = Decoder
+    .decodeList[String]
+    .map(_.flatMap(fromCode[A]).toSet)
 
   // Whether sharing `shared` at any depth covers `action`: sharing it, or
   // sharing (at one depth or any) anything it covers already.

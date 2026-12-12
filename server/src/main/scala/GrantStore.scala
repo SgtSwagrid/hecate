@@ -2,6 +2,7 @@ package com.alecdorrington.hecate
 package server
 
 import cats.effect.IO
+import com.alecdorrington.hecate.api.Protocol
 import com.alecdorrington.hecate.model.{
   Action, Grant, LinkTarget, NamedSubject, Permitted, Resource, ResourceKind,
   Role, Subject,
@@ -29,8 +30,8 @@ import slick.dbio.DBIO
   * check when it starts.
   *
   * A check is typed by the kind of resource it is over: [[may]] takes a
-  * resource and an action of its kind's own, so that asking after an action the
-  * kind never names does not compile.
+  * resource and an action of its kind's own enumeration, so that asking after
+  * an action of another's does not compile.
   *
   * An account ([[Resource.user]]) is a resource like any other: its user owns
   * it from the start ([[UserStore.register]]), and someone else owning it
@@ -1036,6 +1037,10 @@ final class GrantStore
 
 object GrantStore:
 
+  // A kind's name is a path segment wherever its sharing is served.
+  private def inKindNames(letter: Char): Boolean = letter.isLetterOrDigit ||
+    letter == '-' || letter == '_'
+
   private def subjectOrder(holder: NamedSubject): (Int, String) =
     val rank = holder.subject match
       case Subject.System   => 0
@@ -1051,6 +1056,19 @@ object GrantStore:
     (kinds: Seq[ResourceKind[?]])
     : Map[String, ResourceKind[?]] =
     val all = Seq(ResourceKind.Group, ResourceKind.User) ++ kinds
+    // Groups' and accounts' sharing is served beneath these, beside their
+    // other endpoints, where a kind so named would be served too.
+    kinds
+      .map(_.name)
+      .find(Set(ResourceKind.Group, ResourceKind.User).map(
+        Protocol.sharingSegment,
+      ))
+      .foreach(name =>
+        throw IllegalArgumentException(
+          s"No kind of resource may be named `$name`, where groups or " +
+            "accounts are shared.",
+        ),
+      )
     all
       .groupBy(_.name)
       .foreach((name, same) =>
@@ -1063,8 +1081,9 @@ object GrantStore:
       val roles   = kind.roles.map(_._1.name)
       val actions = kind.named.toList.map(_.name)
       require(
-        kind.name.nonEmpty,
-        "A kind of resource has no name.",
+        kind.name.nonEmpty && kind.name.forall(GrantStore.inKindNames),
+        s"A kind of resource is named `${ kind.name }`, which is empty or " +
+          "holds more than letters, digits, hyphens and underscores.",
       )
       require(
         roles.distinct.size == roles.size,

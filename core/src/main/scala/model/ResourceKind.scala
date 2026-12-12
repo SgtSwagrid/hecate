@@ -1,6 +1,8 @@
 package com.alecdorrington.hecate
 package model
 
+import io.circe.{Codec, Decoder, Encoder}
+
 /**
   * A kind of resource, and the roles it accepts: which of its actions each role
   * means over a resource of this kind. A grant of any other role over it
@@ -71,6 +73,21 @@ final case class ResourceKind[A <: Action.Named[A]]
     */
   def of(resource: Resource[?]): Option[Resource[A]] =
     unapply(resource).map(apply)
+
+  /**
+    * The codec of a resource of this kind, which reads no resource of any
+    * other: give it wherever a request or a reply names one (`given
+    * Codec[Resource[DocumentAction]] = Document.codec`), so that a request
+    * naming a group or an account in a document's place is refused.
+    */
+  def codec: Codec.AsObject[Resource[A]] = Codec
+    .AsObject
+    .from(
+      Decoder[Resource[?]].emap(resource =>
+        of(resource).toRight(s"Not a resource of kind `$name`."),
+      ),
+      Encoder.AsObject[Resource[?]].contramapObject(resource => resource),
+    )
 
   /**
     * The actions a role means over resources of this kind.

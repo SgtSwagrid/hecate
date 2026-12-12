@@ -67,15 +67,12 @@ object SharingApi:
     *   The endpoints of that kind of resource.
     */
   def of(kind: ResourceKind[?]): Endpoints =
-    of(kind, Protocol.sharingSegment(kind))
+    beneath(Protocol.sharingSegment(kind))
 
   /**
     * The sharing endpoints of a kind of resource, beneath `/api/{segment}/{id}`
     * by a path segment of the host's choosing (e.g. `documents`), which its
     * server and client are given too.
-    *
-    * @param kind
-    *   The kind of resource.
     *
     * @param segment
     *   The path segment the kind's sharing is served beneath.
@@ -83,7 +80,7 @@ object SharingApi:
     * @return
     *   The endpoints of that kind of resource.
     */
-  def of(kind: ResourceKind[?], segment: String): Endpoints =
+  def beneath(segment: String): Endpoints =
     val grants     = "api" / segment / path[Long]("id") / "grants"
     val inviteLink = "api" / segment / path[Long]("id") / "invite-link"
     Endpoints(

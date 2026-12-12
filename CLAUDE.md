@@ -45,7 +45,8 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   not take the action asked a group is `GroupMissing`.
   Grants are `(resource, subject, role)`. A `Role` is a name shared across kinds; each `ResourceKind[A]`
   (a value declared in code once, `ResourceKind.of(name)(role.means(...), role.owning(...))` or `standard(name)`,
-  registered with `GrantStore` at construction, which `require`s them sound: names unique, no role twice, an
+  registered with `GrantStore` at construction, which `require`s them sound: names unique, path-safe (letters,
+  digits, `-`, `_`, as a name is a path segment where its sharing is served) and neither `groups` nor `accounts`, no role twice, an
   owning role, and named actions' names distinct, non-empty and free of `(`, `)` and `*`) says
   which roles it accepts and which of its actions each means. A kind's named actions are the cases of one
   enumeration `A extends Action.Named[A] derives Action.Names` (`Action.Standard` is `View`/`Edit`/`Delete`, as
@@ -54,7 +55,11 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   names it. A kind makes its resources (`Document(id)`) and recognises them (`case Document(id)`, `kind.of`):
   `Resource`'s constructor is `private[hecate]` (`Resource.of` for rows and the wire), and outside the one
   declaration of each kind and role nothing writes a kind, role or action as a string. A kind's and a role's
-  names are stored, so never change; an action's name (its case's, lower-cased) is sent but never stored.
+  names are stored, so never change; an action's name (its case's, its `A`-`Z` lower-cased by hand, never by
+  the default locale, which a browser lacks) is sent but never stored. `A` is the enumeration, not the kind:
+  kinds sharing one (`Action.Standard`) are not told apart by type, so there is no codec for a `Resource[A]`
+  but its kind's (`kind.codec`, refusing any other kind's name), and a `Set[Action[A]]` is read leniently
+  (unknown actions left out, so that an older browser tab keeps working; one `Action[A]` is read strictly).
   Checks are typed, `GrantStore.may(user, resource, action)`/`actions`, with `accessible`/`actionsOver` and
   the like taking the kind value (one not equal to the kind registered under its name confers nothing);
   nothing compares roles. Whatever handles a resource of any kind (the services, the hosts' hooks, rows,
@@ -176,7 +181,7 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   `GuestsPaused`, uncounted, while everyone signed in is unaffected. Never let a guest be made without a
   code that leads somewhere, or it becomes a way round that counter.
 - `tapir` (`com.alecdorrington.hecate.tapir`, JVM + JS) - the Tapir endpoint descriptions (`AuthApi`, `GroupApi`,
-  `LinkApi`, `SharingApi.of(kind)` per kind of resource, beneath `Protocol.sharingSegment`), and `Schemas`, public so that a host's own
+  `LinkApi`, `SharingApi.of(kind)` per kind of resource, beneath `Protocol.sharingSegment`, or `SharingApi.beneath(segment)` for a path of the host's, given to `SharingEndpoints` and `SharingState` too), and `Schemas`, public so that a host's own
   endpoints carrying the model import them rather than derive their own (the hand-written codecs' shapes, as
   `Subject`'s and `Gated`'s, are described only here), whose schemas bound text as `Protocol` does;
   `SubjectPaths.path` is a subject in a path.

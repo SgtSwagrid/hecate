@@ -53,7 +53,7 @@ class InviteLinkSuite extends FunSuite:
       (LinkTarget.Sharing(books(3), Role.Editor): LinkTarget).asJson,
       Json.obj(
         "kind"     -> "resource".asJson,
-        "resource" -> books(3).asJson,
+        "resource" -> books.codec(books(3)),
         "role"     -> "editor".asJson,
       ),
     )

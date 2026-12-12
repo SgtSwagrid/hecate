@@ -9,6 +9,10 @@ import com.alecdorrington.hecate.model.{
 }
 import munit.CatsEffectSuite
 
+/** An action whose case holds the letter locales lower differently. */
+enum Localised extends Action.Named[Localised] derives Action.Names:
+  case Invite
+
 /** Actions sent by names of the tests' choosing, some of them unsound. */
 enum Misnamed
   (override val name: String)
@@ -269,11 +273,33 @@ class GrantStoreSuite extends CatsEffectSuite:
           unowned  <- made(ResourceKind.of("x")(Role.Viewer.means(Action.View)))
           repeated <- made(ResourceKind.of("x")(owner, owner))
           unnamed  <- made(ResourceKind.standard(""))
+          // A kind's name is a path segment where its sharing is served, and
+          // never where groups' or accounts' is.
+          pathed   <- made(ResourceKind.standard("x/y"))
+          spaced   <- made(ResourceKind.standard("x y"))
+          groups   <- made(ResourceKind.standard("groups"))
+          accounts <- made(ResourceKind.standard("accounts"))
+          hyphened <- made(ResourceKind.standard("x-y_2"))
           fine     <- made(ResourceKind.standard("x"))
         yield
           assert(twice && builtIn && account && former && unowned && repeated)
           assert(unnamed)
+          assert(pathed && spaced && groups && accounts)
+          assert(!hyphened)
           assert(!fine)
+
+  test("an action's name is its case's alike in every locale"):
+    // Lower case by the default locale would name `Invite` with a dotless i
+    // here, and a browser, which has no such locale, otherwise.
+    val before = java.util.Locale.getDefault
+    try
+      java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
+      assertEquals(Localised.Invite.name, "invite")
+      assertEquals(
+        Action.Share(Localised.Invite).code,
+        "share(invite)",
+      )
+    finally java.util.Locale.setDefault(before)
 
   test("kinds are refused whose actions' names clash or read as sharing"):
     TestDb

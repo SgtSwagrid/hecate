@@ -32,8 +32,7 @@ final class SharingEndpoints
     segment: Option[String] = None,
   ):
 
-  private val endpoints =
-    segment.fold(SharingApi.of(kind))(SharingApi.of(kind, _))
+  private val endpoints = segment.fold(SharingApi.of(kind))(SharingApi.beneath)
 
   /** The server endpoint for [[SharingApi.Endpoints.list]]. */
   lazy val list: ServerEndpoint[Any, IO] =

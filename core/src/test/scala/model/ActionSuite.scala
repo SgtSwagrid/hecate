@@ -72,6 +72,38 @@ class ActionSuite extends FunSuite:
     assertEquals(EssayAction.Comment.code, "comment")
     assertEquals(EssayAction.Publish.code, "release")
 
+  test("an enumeration names the actions of itself alone"):
+    // A slip naming another kind's enumeration is caught where it is made.
+    assert(
+      compileErrors(
+        "enum Slip extends Action.Named[EssayAction] { case Approve }",
+      ).nonEmpty,
+    )
+
+  test("a set of actions is read without those its reader does not know"):
+    val sent = Json.arr(
+      "view".asJson,
+      "share(comment)".asJson,
+      "archive".asJson,
+      "share*(archive)".asJson,
+    )
+    assertEquals(
+      sent.as[Set[Action[EssayAction]]],
+      Right(Set[Action[EssayAction]](
+        EssayAction.View,
+        Action.Share(EssayAction.Comment),
+      )),
+    )
+    assertEquals(
+      Json
+        .obj("value" -> 1.asJson, "actions" -> sent)
+        .as[Permitted[Int, EssayAction]]
+        .map(_.actions.size),
+      Right(2),
+    )
+    // One action alone is still read strictly.
+    assert("archive".asJson.as[Action[EssayAction]].isLeft)
+
   test("an action is read back from its code among its kind's own alone"):
     List[Action[EssayAction]](
       EssayAction.View,

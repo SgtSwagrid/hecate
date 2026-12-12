@@ -661,7 +661,12 @@ grants.actionsOver(user, Essay)                       // Their actions over each
 ```
 
 Each check is typed by the kind it is over: `grants.may(user, Document(id), EssayAction.Publish)`
-does not compile, as documents name no such action.
+does not compile, as documents name no such action. Kinds that share one enumeration (every
+`ResourceKind.standard` kind, groups and accounts share `Action.Standard`) are not told apart by
+the type, so read a resource a request names with its own kind's codec
+(`given Codec[Resource[EssayAction]] = Essay.codec`), which refuses any other kind's name; there
+is no codec for a typed resource otherwise. A set of actions sent to a browser is read leniently:
+an action the reader does not know is left out, so that a tab on an earlier version keeps working.
 
 A user may take the actions of every role reaching them. A grant to a group reaches every member
 of it and of every group within it, but never the other way round, and a grant to the system
@@ -692,7 +697,7 @@ deleting a group passes whatever it alone owned to whoever deleted it, as its hi
 role. Serve it once per kind of resource, beneath `/api/{kind}/{id}` by the kind's name (groups
 and accounts beneath `/api/groups/{id}` and `/api/accounts/{id}`, beside their other endpoints;
 `SharingApi.of(kind)` describes the endpoints; for a path of your own, such as `documents`, give
-the segment to `SharingApi.of(kind, segment)`, `SharingEndpoints` and `SharingState` alike), and serve a group's grants alone, as its link is
+the segment to `SharingApi.beneath(segment)`, `SharingEndpoints` and `SharingState` alike), and serve a group's grants alone, as its link is
 `GroupApi`'s:
 
 ```scala

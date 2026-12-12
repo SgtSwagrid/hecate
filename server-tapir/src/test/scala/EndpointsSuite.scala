@@ -237,6 +237,14 @@ class EndpointsSuite extends CatsEffectSuite:
           group,
           "grants",
         )
+        // A kind given a path of its own is served there, not by its name.
+        chosen   <- get(session, "documents", 1, "grants")
+        unchosen <- get(
+          session,
+          TestDb.Document.name,
+          1,
+          "grants",
+        )
       yield
         assertEquals(
           read[List[Grant]](managers),
@@ -254,6 +262,13 @@ class EndpointsSuite extends CatsEffectSuite:
           ),
         )
         assertEquals(byName.code, StatusCode.NotFound)
+        assertEquals(
+          (chosen.body, unchosen.code),
+          (
+            Left(Wording.english.resourceMissing(TestDb.Document.name)),
+            StatusCode.NotFound,
+          ),
+        )
 
   test("following a link as a guest signs them in, and claiming keeps them"):
     served(guests = true): call =>
@@ -486,5 +501,12 @@ object EndpointsSuite:
         served.api ++ GroupEndpoints(GroupService(groups), served).api ++
           LinkEndpoints(links, served).api ++
           SharingEndpoints(sharing, ResourceKind.Group, served).grants ++
-          SharingEndpoints(sharing, TestDb.Report, served).api,
+          SharingEndpoints(sharing, TestDb.Report, served).api ++
+          // A kind served beneath a path of the host's choosing.
+          SharingEndpoints(
+            sharing,
+            TestDb.Document,
+            served,
+            Some("documents"),
+          ).api,
       ))

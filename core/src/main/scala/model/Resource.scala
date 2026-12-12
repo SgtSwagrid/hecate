@@ -77,7 +77,7 @@ object Resource:
     resource => (resource.kind, resource.id),
   )
 
-  given [A <: Action.Named[A]]: Codec.AsObject[Resource[A]] =
-    Codec.forProduct2("kind", "id")(Resource[A](_, _))(resource =>
-      (resource.kind, resource.id),
-    )
+  // There is no codec for a `Resource[A]` of any `A`: one of a known kind is
+  // read and written by that kind alone ([[ResourceKind.codec]]), which
+  // refuses another kind's name, where a codec for any would take a group or
+  // an account for a document.
