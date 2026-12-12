@@ -439,8 +439,8 @@ final class GrantStore
 
   /**
     * Finds everyone who may address a user: whoever holds at least
-    * [[Access.Edit]] over a group the user belongs to ([[Subjects.enclosing]]), as
-    * whatever is addressed to a group reaches the groups within it.
+    * [[Access.Edit]] over a group the user belongs to ([[Subjects.enclosing]]),
+    * as whatever is addressed to a group reaches the groups within it.
     *
     * @param user
     *   The identifier of the user.
