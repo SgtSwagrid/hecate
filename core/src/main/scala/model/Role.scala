@@ -12,7 +12,39 @@ import io.circe.{Codec, Decoder, Encoder}
   * @param name
   *   The name of the role (e.g. `viewer`), which must never change once stored.
   */
-final case class Role(name: String)
+final case class Role(name: String):
+
+  /**
+    * Declares what this role means over resources of a kind.
+    *
+    * @tparam A
+    *   The type of the kind's named actions.
+    *
+    * @param actions
+    *   The actions the role lets its holder take.
+    *
+    * @return
+    *   The role with those actions, for [[ResourceKind.of]].
+    */
+  def means[A](actions: Action[A]*): (Role, Set[Action[A]]) =
+    this -> actions.toSet
+
+  /**
+    * Declares that this role owns resources of a kind: its holder takes each
+    * of the actions, and shares each at any depth.
+    *
+    * @tparam A
+    *   The type of the kind's named actions.
+    *
+    * @param actions
+    *   The actions the kind names, all of them.
+    *
+    * @return
+    *   The role with those actions and [[Action.ShareAll]] of each, for
+    *   [[ResourceKind.of]].
+    */
+  def owning[A](actions: Action[A]*): (Role, Set[Action[A]]) =
+    this -> (actions.toSet ++ actions.map(Action.ShareAll(_)))
 
 object Role:
 

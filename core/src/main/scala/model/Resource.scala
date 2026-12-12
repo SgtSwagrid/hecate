@@ -4,35 +4,40 @@ package model
 import io.circe.Codec
 
 /**
-  * A resource that access may be granted over, named in the host's own terms,
-  * or a group or an account, which the library names itself.
+  * A resource that access may be granted over: one of a kind the host declares
+  * ([[ResourceKind]]), or a group or an account, whose kinds the library
+  * declares itself. One is made by its kind (`Document(id)`) and recognised by
+  * it again (`case Document(id)`), so that its kind's name is written once,
+  * where the kind is declared; a resource read from a request or the database
+  * is a `Resource[?]` until its kind recognises it.
+  *
+  * @tparam A
+  *   The type of the named actions of the resource's kind.
   *
   * @param kind
-  *   The kind of the resource (e.g. `document`), chosen by the host, or
-  *   [[Resource.groupKind]] for a group, or [[Resource.userKind]] for an
-  *   account.
+  *   The name of the resource's kind (e.g. `document`).
   *
   * @param id
   *   The identifier of the resource among those of its kind.
   */
-final case class Resource(kind: String, id: Long) derives Codec.AsObject
+final case class Resource[A] private[hecate] (kind: String, id: Long)
 
 object Resource:
 
   /**
-    * The kind of a group as a resource, over which access decides who manages
-    * it. Reserved: a host must not name a kind of its own this.
+    * The name of the kind of groups ([[ResourceKind.Group]]). Reserved: a host
+    * must not name a kind of its own this.
     */
   val groupKind: String = "group"
 
   /**
-    * The kind of an account as a resource, over which access decides who
-    * manages it. Reserved: a host must not name a kind of its own this.
+    * The name of the kind of accounts ([[ResourceKind.User]]). Reserved: a host
+    * must not name a kind of its own this.
     */
   val userKind: String = "user"
 
   /**
-    * Names a group as a resource.
+    * Names a group as a resource, over which access decides who manages it.
     *
     * @param id
     *   The identifier of the group.
@@ -40,12 +45,12 @@ object Resource:
     * @return
     *   The group as a resource.
     */
-  def group(id: Long): Resource = Resource(groupKind, id)
+  def group(id: Long): Resource[Action.Standard] = Resource(groupKind, id)
 
   /**
-    * Names an account as a resource. A grant over it reaches its managers; its
-    * own user's powers over it come from being signed in as it, never from a
-    * grant.
+    * Names an account as a resource, over which access decides who manages it:
+    * its user, who owns it from the start, and anyone else granted a role over
+    * it.
     *
     * @param id
     *   The identifier of the account's user.
@@ -53,4 +58,15 @@ object Resource:
     * @return
     *   The account as a resource.
     */
-  def user(id: Long): Resource = Resource(userKind, id)
+  def user(id: Long): Resource[Action.Standard] = Resource(userKind, id)
+
+  /** The codec of a resource whose kind is yet to recognise it. */
+  given any: Codec.AsObject[Resource[?]] =
+    Codec.forProduct2("kind", "id")((kind: String, id: Long) =>
+      Resource[Any](kind, id): Resource[?],
+    )(resource => (resource.kind, resource.id))
+
+  given [A]: Codec.AsObject[Resource[A]] =
+    Codec.forProduct2("kind", "id")(Resource[A](_, _))(resource =>
+      (resource.kind, resource.id),
+    )
