@@ -2,7 +2,7 @@ package com.alecdorrington.hecate
 package client
 
 import com.alecdorrington.hecate.model.{
-  Access, Group, ManagedGroup, NamedSubject, Subject, User,
+  Group, ManagedGroup, NamedSubject, ResourceKind, Role, Subject, User,
 }
 import munit.FunSuite
 
@@ -142,7 +142,7 @@ object GroupsStateSuite:
     )
     : ManagedGroup = ManagedGroup(
     Group(id, name),
-    Access.Own,
+    ResourceKind.Group.actionsOf(Role.Owner),
     members.map(named),
     invitees.map(named),
     memberOf = List(parent, alsoIn).filter(_ != 0).map(Group(_, "Outer")),

@@ -27,14 +27,14 @@ final case class PasswordSet
   derives Codec.AsObject
 
 /**
-  * An account as someone who manages it sees it: anyone holding at least
-  * [[Access.View]] over it, never its own user.
+  * An account as someone who manages it sees it: anyone who may take
+  * [[Action.View]] over it, never its own user.
   *
   * @param user
   *   The account's user.
   *
-  * @param access
-  *   The access the reader holds over the account.
+  * @param actions
+  *   The actions the reader may take over the account.
   *
   * @param suspended
   *   Whether the account is suspended, so that nobody can sign in to it.
@@ -44,8 +44,8 @@ final case class PasswordSet
   *   choose their own, which they must before signing in.
   *
   * @param managers
-  *   Everyone holding a grant over the account, named, each with the access it
-  *   holds, owners first.
+  *   Everyone holding a grant over the account, named, each with the actions it
+  *   allows, the highest role first.
   *
   * @param invitations
   *   The invitations to groups awaiting the account's answer, which anyone who
@@ -54,7 +54,7 @@ final case class PasswordSet
 final case class ManagedAccount
   (
     user: User,
-    access: Access,
+    actions: Set[Action],
     suspended: Boolean,
     temporaryPassword: Boolean,
     managers: List[Permitted[NamedSubject]],
@@ -90,8 +90,8 @@ final case class NewAccount
   *   be able to change.
   *
   * @param owner
-  *   The subject to hold [[Access.Own]] over each account, which the signed-in
-  *   user must be able to address, or `None` for the signed-in user.
+  *   The subject to own each account ([[Role.Owner]]), which the signed-in user
+  *   must be able to address, or `None` for the signed-in user.
   */
 final case class AccountCreation
   (

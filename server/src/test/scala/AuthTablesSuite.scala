@@ -166,19 +166,26 @@ final class AuthTablesSuite extends CatsEffectSuite:
             sqlu"""DROP INDEX "grants_subject"""",
             renamed(name, "subject_kind", "principal_kind"),
             renamed(name, "subject_id", "principal_id"),
+            renamed(name, "role", "access"),
             sqlu"""CREATE INDEX "grants_principal" ON "#$name" ("principal_kind", "principal_id")""",
             sqlu"""INSERT INTO "#$name" ("resource_kind", "resource_id", "principal_kind", "principal_id", "access") VALUES ('document', 1, 'person', 7, 'own'), ('document', 1, 'group', 3, 'view')""",
           ))
           _      <- db.run(tables.createIfNotExists)
           _      <- db.run(tables.createIfNotExists)
           stored <- db.run(
-            tables.grants.map(row => (row.subjectKind, row.subjectId)).result,
+            tables
+              .grants
+              .map(row => (row.subjectKind, row.subjectId, row.role))
+              .result,
           )
           indexes <- db.run(indexesOf(name))
         yield
           assertEquals(
             stored.toSet,
-            Set(("user", 7L), ("group", 3L)),
+            Set(
+              ("user", 7L, "owner"),
+              ("group", 3L, "viewer"),
+            ),
           )
           assert(indexes("grants_subject"), indexes)
           assert(!indexes("grants_principal"), indexes)
@@ -194,6 +201,7 @@ final class AuthTablesSuite extends CatsEffectSuite:
           // Stopped after the first of the two columns was renamed.
           _ <- db.run(DBIO.seq(
             renamed(name, "subject_id", "principal_id"),
+            renamed(name, "role", "access"),
             sqlu"""INSERT INTO "#$name" ("resource_kind", "resource_id", "subject_kind", "principal_id", "access") VALUES ('document', 1, 'person', 7, 'own')""",
           ))
           _      <- db.run(tables.createIfNotExists)
@@ -201,6 +209,43 @@ final class AuthTablesSuite extends CatsEffectSuite:
             tables.grants.map(row => (row.subjectKind, row.subjectId)).result,
           )
         yield assertEquals(stored.toSet, Set(("user", 7L)))
+
+  test(
+    "levels of access of earlier versions become roles, if left halfway too",
+  ):
+    import TestDb.tables.profile.api.*
+    val tables = TestDb.tables
+    val grants = tables.grants.baseTableRow.tableName
+    val links  = tables.inviteLinks.baseTableRow.tableName
+    TestDb
+      .open("schema-roles")
+      .use: db =>
+        for
+          // The grants as an earlier version stored them, and the links
+          // stopped after their column was renamed, before their levels were.
+          _ <- db.run(DBIO.seq(
+            renamed(grants, "role", "access"),
+            sqlu"""INSERT INTO "#$grants" ("resource_kind", "resource_id", "subject_kind", "subject_id", "access") VALUES ('document', 1, 'user', 7, 'own'), ('document', 1, 'group', 3, 'edit'), ('book', 2, 'user', 7, 'view')""",
+            sqlu"""INSERT INTO "#$links" ("code", "creator_id", "resource_kind", "resource_id", "role") VALUES ('a1b2c3', 7, 'document', 1, 'edit')""",
+            sqlu"""INSERT INTO "#$links" ("code", "creator_id", "group_id") VALUES ('d4e5f6', 7, 3)""",
+          ))
+          _      <- db.run(tables.createIfNotExists)
+          _      <- db.run(tables.createIfNotExists)
+          stored <-
+            db.run(tables.grants.map(row => (row.resourceId, row.role)).result)
+          linked <- db.run(tables.inviteLinks.map(_.role).result)
+          held   <- db.run(columnsOf(grants))
+        yield
+          assertEquals(
+            stored.toSet,
+            Set(
+              (1L, "owner"),
+              (1L, "editor"),
+              (2L, "viewer"),
+            ),
+          )
+          assertEquals(linked.toSet, Set(Some("editor"), None))
+          assert(!held("access"), held)
 
   private def renamed(table: String, from: String, to: String) =
     import TestDb.tables.profile.api.*

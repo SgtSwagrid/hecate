@@ -5,8 +5,8 @@ import Fixtures.{cheap, grant}
 import TestDb.tables.profile.api.*
 import cats.effect.IO
 import com.alecdorrington.hecate.model.{
-  Access, AuthRefusal, GroupDetails, InviteCode, LinkTarget, NamedSubject,
-  Resource, Subject, User,
+  Action, AuthRefusal, GroupDetails, InviteCode, LinkTarget, NamedSubject,
+  Resource, Role, Subject, User,
 }
 import java.util.Locale
 import munit.CatsEffectSuite
@@ -42,6 +42,26 @@ class LinkServiceSuite extends CatsEffectSuite:
           members.flatMap(_.members.map(_.subject.id)),
           List(reader.id),
         )
+
+  test("a link granting a role its kind does not accept leads nowhere"):
+    served(): world =>
+      for
+        owner     <- world.signUp("owner")
+        reader    <- world.signUp("reader")
+        code      <- world.share(owner, Role("admin"))
+        previewed <- world.service.preview(reader, code)
+        followed  <- world.service.follow(reader, code)
+        held      <- world.roleOf(reader)
+      yield
+        assertEquals(
+          previewed.map(_ => ()),
+          Left(AuthRefusal.LinkMissing),
+        )
+        assertEquals(
+          followed.map(_ => ()),
+          Left(AuthRefusal.LinkMissing),
+        )
+        assertEquals(held, None)
 
   test("a replaced or turned-off link, or text that is no code, leads nowhere"):
     served(): world =>
@@ -101,7 +121,7 @@ class LinkServiceSuite extends CatsEffectSuite:
             TestDb.tables.inviteLinks += InviteLinkRow.of(
               old + "2",
               owner.id,
-              LinkTarget.Sharing(book, Access.View),
+              LinkTarget.Sharing(book, Role.Viewer),
             ),
           )
         followed <- world.service.follow(reader, old)
@@ -137,21 +157,21 @@ class LinkServiceSuite extends CatsEffectSuite:
         _      <- grant(world.grants, world.db)(
           book,
           Subject.User(editor.id),
-          Access.Edit,
+          Role.Editor,
         )
-        code    <- world.share(owner, Access.View)
+        code    <- world.share(owner, Role.Viewer)
         preview <- world.service.preview(reader, code)
         _       <- world.service.follow(reader, code)
         _       <- world.service.follow(editor, code)
-        readers <- world.accessOf(reader)
-        editors <- world.accessOf(editor)
+        readers <- world.roleOf(reader)
+        editors <- world.roleOf(editor)
       yield
         assertEquals(
           preview.map(found => (found.name, found.target, found.already)),
-          Right(("Dune", LinkTarget.Sharing(book, Access.View), false)),
+          Right(("Dune", LinkTarget.Sharing(book, Role.Viewer), false)),
         )
-        assertEquals(readers, Some(Access.View))
-        assertEquals(editors, Some(Access.Edit))
+        assertEquals(readers, Some(Role.Viewer))
+        assertEquals(editors, Some(Role.Editor))
 
   test("a link to a resource gone, or that nobody holds, leads nowhere"):
     served(): world =>
@@ -160,13 +180,13 @@ class LinkServiceSuite extends CatsEffectSuite:
         reader <- world.signUp("reader")
         code   <- world.share(
           owner,
-          Access.View,
+          Role.Viewer,
           Resource("book", 404),
         )
         followed <- world.service.follow(reader, code)
-        held     <- world.accessOf(reader, Resource("book", 404))
+        held     <- world.roleOf(reader, Resource("book", 404))
         // Withdrawing every grant over a resource turns its link off.
-        withdrawn <- world.share(owner, Access.View)
+        withdrawn <- world.share(owner, Role.Viewer)
         _         <- world.db.run(world.grants.revokeOver(book))
         off       <- world.service.follow(reader, withdrawn)
       yield
@@ -217,9 +237,9 @@ class LinkServiceSuite extends CatsEffectSuite:
         (guest, target, session) = made.toOption.get
         found   <- world.auth.current(Some(session.token))
         members <- world.groups.managed(owner.id)
-        shared  <- world.share(owner, Access.Edit)
+        shared  <- world.share(owner, Role.Editor)
         sharer  <- world.service.welcome(shared, "Editor")
-        held    <- world.accessOf(sharer.toOption.get._1)
+        held    <- world.roleOf(sharer.toOption.get._1)
       yield
         assertEquals(
           (guest.username, guest.guest, target),
@@ -232,19 +252,19 @@ class LinkServiceSuite extends CatsEffectSuite:
         )
         assertEquals(
           sharer.map(_._2),
-          Right(LinkTarget.Sharing(book, Access.Edit)),
+          Right(LinkTarget.Sharing(book, Role.Editor)),
         )
-        assertEquals(held, Some(Access.Edit))
+        assertEquals(held, Some(Role.Editor))
 
   test("a link that leads nowhere, or to nothing, makes no guest"):
     served(): world =>
       for
         owner <- world.signUp("owner")
-        code  <- world.share(owner, Access.View)
+        code  <- world.share(owner, Role.Viewer)
         wrong = otherThan(code)
         gone <- world.share(
           owner,
-          Access.View,
+          Role.Viewer,
           Resource("book", 404),
         )
         missing  <- world.service.welcome(wrong, "Reader")
@@ -266,7 +286,7 @@ class LinkServiceSuite extends CatsEffectSuite:
       for
         owner <- world.signUp("owner")
         other <- world.signUp("reader")
-        code  <- world.share(owner, Access.View)
+        code  <- world.share(owner, Role.Viewer)
         wrong = otherThan(code)
         _          <- world.service.welcome(wrong, "Guesser")
         _          <- world.service.welcome(wrong, "Guesser")
@@ -278,7 +298,7 @@ class LinkServiceSuite extends CatsEffectSuite:
         // Strangers are held to their own allowance, never to a user's.
         assertEquals(
           within.map(_._2),
-          Right(LinkTarget.Sharing(book, Access.View)),
+          Right(LinkTarget.Sharing(book, Role.Viewer)),
         )
         assertEquals(
           paused.map(_._1),
@@ -286,14 +306,14 @@ class LinkServiceSuite extends CatsEffectSuite:
         )
         assertEquals(
           unaffected,
-          Right(LinkTarget.Sharing(book, Access.View)),
+          Right(LinkTarget.Sharing(book, Role.Viewer)),
         )
 
   test("nobody follows a link as a guest where guests are not let in"):
     served(guests = false): world =>
       for
         owner   <- world.signUp("owner")
-        code    <- world.share(owner, Access.View)
+        code    <- world.share(owner, Role.Viewer)
         refused <- world.service.welcome(code, "Reader")
       yield
         assertEquals(
@@ -320,8 +340,8 @@ object LinkServiceSuite:
 
     val users = UserStore(TestDb.tables, db)
 
-    val groups = GroupStore(TestDb.tables, db)
-    val grants = GrantStore(TestDb.tables, db)
+    val groups = TestDb.groupStore(db)
+    val grants = TestDb.grantStore(db)
     val links  = LinkStore(TestDb.tables)
 
     def signUp(name: String): IO[User] = Fixtures.signUp(auth, name).map(_._1)
@@ -329,16 +349,18 @@ object LinkServiceSuite:
     def share
       (
         creator: User,
-        access: Access,
+        role: Role,
         resource: Resource = book,
       )
       : IO[String] = db.run(links.ensure(
       creator.id,
-      LinkTarget.Sharing(resource, access),
+      LinkTarget.Sharing(resource, role),
     ))
 
-    def accessOf(user: User, resource: Resource = book): IO[Option[Access]] =
-      grants.access(user.id, resource)
+    /** The role the user holds over a resource by a grant of their own. */
+    def roleOf(user: User, resource: Resource = book): IO[Option[Role]] = grants
+      .over(resource)
+      .map(_.find(_.subject == Subject.User(user.id)).map(_.role))
 
   /** Runs a check over a fresh database, letting guests in by default. */
   private def served
@@ -359,7 +381,7 @@ object LinkServiceSuite:
         db,
         LinkService(
           LinkStore(TestDb.tables),
-          GroupStore(TestDb.tables, db),
+          TestDb.groupStore(db),
           db,
           resource => DBIO.successful(names.get(resource)),
           guesses = guesses,

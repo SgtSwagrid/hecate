@@ -210,13 +210,14 @@ Groups hold people and other groups: a group may be a *member* of any number of 
 to any depth (see *Groups as members* below), and that is the only way one group sits inside
 another. A group is itself a resource
 (`Resource.group(id)`, of the kind `Resource.groupKind`, which your own resources must not use),
-so who manages it is decided by grants over it, shared like any resource's (see *Sharing*):
-`View` sees who is in it, invited to it and asking to join (`GET /api/groups`, a `ManagedGroup`
-each, with the reader's access); `Edit` changes that and the group itself, its name, publicity
-and invite link, and invites groups into it; and `Own` also deletes it and chooses who manages
-it. Its creator first holds `Own`, and it may then be run by several people, by another group or
-by the system. A group someone may not act on at the level an action needs is reported to them as
-missing (`GroupMissing`). Its members see it, its owners (each a `NamedSubject`: a user, a group by
+so who manages it is decided by grants over it, shared like any resource's (see *Sharing*), with
+the roles of `ResourceKind.Group`: a `viewer` may `view` it, seeing who is in it, invited to it
+and asking to join (`GET /api/groups`, a `ManagedGroup` each, with the actions the reader may
+take); an `editor` may also `edit` it, changing that and the group itself, its name, publicity
+and invite link, and inviting groups into it; and an `owner` may also `delete` it and share all
+of it. Its creator is first its `owner`, and it may then be run by several people, by another
+group or by the system. A group someone may not take the action asked for on is reported to
+them as missing (`GroupMissing`). Its members see it, its owners (each a `NamedSubject`: a user, a group by
 name, or the system) and one another (`GET /api/groups/mine`, a `Membership` each, naming every
 group it is within, outermost first, which they belong to through it, without their members), but not who
 is invited to it or asking to join; anyone else sees a group only by name, and only if they are invited to it or may ask
@@ -280,7 +281,7 @@ user or group called "System" is just that.
 ### Joining a group
 
 Nobody joins a group without consenting, and nobody joins one without the agreement of someone
-who may change it (a *manager*, holding `Edit`) either. Whichever side agrees first, the other
+who may change it (a *manager*, who may `edit` it) either. Whichever side agrees first, the other
 completes it:
 
 - **A manager** joins at once (`PUT /api/groups/{group}/membership`).
@@ -324,7 +325,7 @@ sides agreeing:
 - A manager of the other group invites it (`Invitee.Group(id)`), naming only a group they can
   see: one they hold some access over, belong to, or may ask to join. Inviting a group they may
   change too joins it at once.
-- Anyone who may change the invited group (`Edit`) sees the invitation among their own
+- Anyone who may change the invited group (`edit`) sees the invitation among their own
   (`GET /api/invitations`, its `invitee` naming the group) and accepts or declines it.
 - The managers of either group may end it (`DELETE /api/groups/{group}/members/group/{id}`),
   which also withdraws a pending invitation.
@@ -494,7 +495,7 @@ which would otherwise be left owned by nobody; they must first pass it on or del
 host's cascade runs before that check, in the same transaction, so a resource it deletes with
 the account (one nobody else has any use for, say), grants and all, is no reason to refuse,
 and a refusal rolls the cascade back with everything else. Another
-owner means another subject holding `Own`: a group or the system counts, even a group with no members
+owner means another subject holding a role that owns the resource: a group or the system counts, even a group with no members
 left in it, so this guarantees that something still owns the resource rather than that
 somebody can still open it.
 It is off unless the host application passes an `AccountStore`:
@@ -521,15 +522,18 @@ so that clients offer it only then.
 An organisation often runs its members' accounts itself: creates them, resets a forgotten
 password, suspends one, and deletes them when they leave. An account is therefore a resource too
 (`Resource.user(id)`, of the kind `Resource.userKind`, which your own resources must not use), and
-grants over it decide who *manages* it, as they decide who manages a group:
+grants over it decide who *manages* it, as they decide who manages a group, with the roles of
+`ResourceKind.User`:
 
-- `View` sees it in `GET /api/accounts` (a `ManagedAccount` each: the user, the reader's access,
-  whether it is suspended, everyone managing it, and the invitations awaiting it);
-- `Edit` renames it, sets a new password for it, suspends it or lifts its suspension, and accepts
-  or declines its invitations to groups (through the ordinary invitation endpoints);
-- `Own` also deletes it, *releases* it (withdraws every grant over it, so that its user alone
-  manages it again), and chooses who manages it, through `SharingService`, which makes
-  transferring it a matter of granting `Own` to someone and withdrawing your own.
+- a `viewer` may `view` it in `GET /api/accounts` (a `ManagedAccount` each: the user, the actions
+  the reader may take, whether it is suspended, everyone managing it, and the invitations
+  awaiting it);
+- an `editor` may also `edit` it: rename it, set a new password for it, suspend it or lift its
+  suspension, and accept or decline its invitations to groups (through the ordinary invitation
+  endpoints);
+- an `owner` may also `delete` it or *release* it (withdraw every grant over it, so that its
+  user alone manages it again), and share it through `SharingService`, which makes transferring
+  it a matter of making someone its `owner` and withdrawing your own grant.
 
 An account is managed exactly when someone holds a grant over it. Its user's own powers over it
 come from being signed in as it, never from a grant: a grant reaching them over their own account,
@@ -581,42 +585,80 @@ manage it, so `SharingService` refuses to make one.
 
 ### Grants
 
-A grant gives a `Subject` (a `User`, a `Group` or the `System`) one level of `Access` over a
-`Resource`: `View`, `Edit` or `Own`, each including those below it. Resources are named in
-your application's terms, as a kind and an identifier, so the library never knows what they are.
+A grant gives a `Subject` (a `User`, a `Group` or the `System`) a `Role` over a `Resource`.
+Resources are named in your application's terms, as a kind and an identifier, so the library
+never knows what they are; but it knows each kind's *roles*, which you declare in code as a
+`ResourceKind` and register with the `GrantStore` when it is made. A role is a name used across
+kinds (`Role.Viewer`, `Role.Editor`, `Role.Owner`, or your own), and each kind says which roles it
+accepts and which of its *actions* each means there. Actions are named per kind (`Action.View`,
+`Action.Edit`, `Action.Delete`, or your own `Action.Named("comment")`), and sharing is an action
+too: `Action.Share(a)` lets its holder grant `a` to others, `Action.Share(Action.Share(a))` lets
+them grant that, and so on, while `Action.ShareAll(a)` is sharing `a` at every depth at once.
+
+```scala
+// Viewers see, editors change, owners delete and share everything at any depth.
+val documents = ResourceKind.standard("document")
+
+// Or roles of your own, such as one that comments and passes that on.
+val comment  = Action.Named("comment")
+val reviewer = Role("reviewer")
+val essays = ResourceKind("essay", List(
+  Role.Viewer -> Set(Action.View),
+  reviewer    -> Set(Action.View, comment, Action.Share(Action.View), Action.Share(comment)),
+  Role.Owner  -> ResourceKind.standard("essay", comment).actionsOf(Role.Owner),
+))
+
+val grants = GrantStore(tables, db, Subjects(tables, db, operators), Seq(documents, essays))
+val groups = GroupStore(tables, db, grants, cascade)
+```
+
+The store refuses kinds that share a name (groups and accounts are registered already), name a
+role twice, have no role owning their resources, or name a role `view`, `edit` or `own`, which
+were levels of access before roles replaced them (the upgrade of the stored grants rewrites those
+as `viewer`, `editor` and `owner`). A grant of a role its kind does not accept, or over a kind not
+registered, confers nothing: `grant` and `raise` refuse to store one, and `grants.unaccepted`
+lists those stored already (say, of a role you have since removed), for you to check at startup.
 
 Use the one `GrantStore` your `GroupStore` was given (`groups.grants`): every service resolves
 access through it, so that all agree on whom each user acts as, the system included.
 
 ```scala
-val grants = groups.grants
-
 // In the transaction that creates the thing, so that it is never left without an owner:
-grants.grant(Grant(Resource("document", id), Subject.User(creator), Access.Own))
+grants.grant(Grant(Resource("document", id), Subject.User(creator), Role.Owner))
 
-grants.access(user, Resource("document", id))       // The highest access reaching the user.
-grants.accessible(user, "document", Access.View) // Every document they may see.
+grants.actions(user, Resource("document", id))           // Every action the user may take.
+grants.may(user, Resource("document", id), Action.Edit)   // Whether they may change it.
+grants.accessible(user, "document", Action.View)          // Every document they may see.
 ```
 
-A grant to a group reaches every member of it and of every group within it, but never
-the other way round, and a grant to the system reaches every operator. `GrantStore`'s writes are returned as actions rather than run, so that
+A user may take the actions of every role reaching them. A grant to a group reaches every member
+of it and of every group within it, but never the other way round, and a grant to the system
+reaches every operator. `GrantStore`'s writes are returned as actions rather than run, so that
 they can join the transaction that creates or deletes the resource; lock the resource's own
 row before granting or revoking, as nothing else can.
 
-Two small types carry access to the client: `Permitted` pairs a value with the access its
-reader holds over it, and `Gated` marks one part of a resource as shown, absent, or
+Choose the resources you grant over as the units whose permissions vary on their own. A thing
+whose permissions follow another's (a chapter of a book, a comment on a document) is no resource
+of its own: check the actions over the thing it belongs to. Something said of a person about a
+resource (a task assigned to them) is a grant too, of a role meaning what that lets them do.
+
+Two small types carry access to the client: `Permitted` pairs a value with the actions its
+reader may take over it, and `Gated` marks one part of a resource as shown, absent, or
 withheld from this reader, which are never to be conflated.
 
 ### Sharing
 
-`SharingService` lets the owners of a resource see who holds it, grant access to anyone they may
-address (see *Whom a user may address*), withdraw it from anyone who holds it, and manage its invite
-link. Two rules hold throughout: a resource is never left with nobody holding `Own`, and no link
-grants `Own`, which only an owner naming someone confers. Each change locks the resource's row
-through the same `resources` hook as `LinkService`, so that two owners giving up ownership at once
-cannot each see the other still holding it; and deleting a group passes whatever it alone owned to
-whoever deleted it. Serve it once per kind of resource, beneath that kind's own path, and serve a
-group's grants alone, as its link is `GroupApi`'s:
+`SharingService` lets whoever may share a resource see who holds it and its invite link, and
+change them. They may grant a role whose every action they may share (`ResourceKind.mayGrant`) to
+anyone they may address (see *Whom a user may address*), and withdraw or replace a grant, or
+change the link, only if they could have granted the role it gives. Two rules hold throughout: a
+resource is never left without an owner, someone holding a role that shares every one of its
+kind's actions at any depth (`ResourceKind.owns`), and no link grants a role that lets anyone
+share. Each change locks the resource's row through the same `resources` hook as `LinkService`,
+so that two owners giving up ownership at once cannot each see the other still owning it; and
+deleting a group passes whatever it alone owned to whoever deleted it, as its highest owning
+role. Serve it once per kind of resource, beneath that kind's own path, and serve a group's grants
+alone, as its link is `GroupApi`'s:
 
 ```scala
 val sharing = SharingService(LinkStore(tables), groups, db, groups.named)
@@ -627,13 +669,13 @@ val groupManagers    = SharingEndpoints(sharing, Resource.groupKind, SharingApi.
 
 A change to a group's grants is told as `Affected.Groups`, as its members see its owners.
 
-A resource someone may not see is reported to them as missing (`ResourceMissing`), and one they
-see but do not own as `NotOwner`. Only stored grants make an owner, but if your application
-derives access of its own, pass it as `access`, so that a resource its user may see is never
-reported to them as missing:
+A resource someone may do nothing to, or of a kind the store does not register, is reported to them
+as missing (`ResourceMissing`), and a change they may not make as `MayNotShare`. Only stored
+grants let anyone share, but if your application derives actions of its own, pass them as
+`access`, so that a resource its user may see is never reported to them as missing:
 
 ```scala
-SharingService(links, groups, db, resources, access = Some(myAccess))
+SharingService(links, groups, db, resources, access = Some(myActions))
 ```
 
 ### Telling people what changed
@@ -676,14 +718,14 @@ for someone by a manager, for a host that tells them who did it.
 Sharing a resource, following its invite link or changing that link changes the grants over it: the
 host alone knows who may see it, `GrantStore.holders` names everyone a grant over it reaches, and
 `formerly` names everyone the grants reached before, who may no longer see it, whenever the change
-lowered or withdrew someone's access (it is empty otherwise, as nobody lost anything). Signing out, a new password,
+took an action from someone (it is empty otherwise, as nobody lost anything). Signing out, a new password,
 email address or recovery codes, and a recovery concern the account's own sessions, which may be open elsewhere;
 deleting an account concerns everyone, as it leaves every group and grant it held.
 
 ### Whom a user may address
 
 `GrantStore.addressable(user)` lists the subjects a user may give something to (a document,
-access): themselves, the system if they act for it, every group they may change (`Edit`), and
+access): themselves, the system if they act for it, every group they may change (`edit`), and
 every member of those groups. Invitees are excluded, as the relation must be one the recipient
 consented to and can end. `GrantStore.addressersOf(user)` is the reverse: whoever may change a
 group the user belongs to, directly or through other groups.

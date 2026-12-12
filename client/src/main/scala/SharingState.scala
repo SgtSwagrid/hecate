@@ -1,7 +1,7 @@
 package com.alecdorrington.hecate
 package client
 
-import com.alecdorrington.hecate.model.{Access, Grant, InviteLink, Subject}
+import com.alecdorrington.hecate.model.{Grant, InviteLink, Role, Subject}
 import com.raquo.laminar.api.L.*
 import io.circe.{Decoder, Json}
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -46,7 +46,7 @@ final class SharingState
   val grants: Signal[List[Grant]] = read[List[Grant]](base, regrants.events)
     .startWith(List.empty)
 
-  /** The subjects holding any access, for a checklist of recipients. */
+  /** The subjects holding any role, for a checklist of recipients. */
   val holders: Signal[Set[Subject]] = grants.map(_.map(_.subject).toSet)
 
   /** The resource's invite link, if any, read again after each change. */
@@ -59,35 +59,35 @@ final class SharingState
   val error: Signal[Option[String]] = failures.events.startWith(None)
 
   /**
-    * The access one subject holds, if any.
+    * The role one subject holds, if any.
     *
     * @param subject
     *   The user or group.
     *
     * @return
-    *   A signal of the access they hold.
+    *   A signal of the role they hold.
     */
-  def accessOf(subject: Subject): Signal[Option[Access]] =
-    grants.map(_.find(_.subject == subject).map(_.access))
+  def roleOf(subject: Subject): Signal[Option[Role]] =
+    grants.map(_.find(_.subject == subject).map(_.role))
 
   /**
-    * Grants a subject exactly the given access, or withdraws theirs, with any
+    * Grants a subject exactly the given role, or withdraws theirs, with any
     * refusal reported through [[error]].
     *
     * @param subject
     *   The user or group.
     *
-    * @param access
-    *   The access they are to hold, or `None` for none.
+    * @param role
+    *   The role they are to hold, or `None` for none.
     *
     * @return
     *   A stream making the change when followed, emitting once it is done.
     */
-  def share(subject: Subject, access: Option[Access]): EventStream[Unit] =
+  def share(subject: Subject, role: Option[Role]): EventStream[Unit] =
     val url     = s"$base/${ subject.kind }/${ subject.id }"
-    val request = access match
-      case Some(level) => Fetch.put(url, body = level)
-      case None        => Fetch.delete(url)
+    val request = role match
+      case Some(granted) => Fetch.put(url, body = granted)
+      case None          => Fetch.delete(url)
     changing[Unit](request, regrants)
 
   /**
@@ -101,8 +101,8 @@ final class SharingState
     */
   def relink(change: SharingState.LinkChange): EventStream[Unit] =
     val request = change match
-      case SharingState.LinkChange.Grant(access) =>
-        Fetch.put(linkBase, body = access)
+      case SharingState.LinkChange.Grant(role) =>
+        Fetch.put(linkBase, body = role)
       case SharingState.LinkChange.Renew => Fetch.post(linkBase)
       case SharingState.LinkChange.Off   => Fetch.delete(linkBase)
     changing[Json](request, relinks)
@@ -145,12 +145,12 @@ object SharingState:
   enum LinkChange:
 
     /**
-      * Makes a link granting the given access, or makes the link grant it.
+      * Makes a link granting the given role, or makes the link grant it.
       *
-      * @param access
-      *   The access the link is to grant.
+      * @param role
+      *   The role the link is to grant.
       */
-    case Grant(access: Access)
+    case Grant(role: Role)
 
     /** Gives the link a new code, ending the old. */
     case Renew

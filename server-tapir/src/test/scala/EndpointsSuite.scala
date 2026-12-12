@@ -346,11 +346,11 @@ object EndpointsSuite:
 
     override def resourceMissing(kind: String): String = "Nicht gefunden."
 
-    override def notOwner(kind: String): String = "Nur Eigentümer."
+    override def mayNotShare(kind: String): String = "Nur Eigentümer."
 
     override def lastOwner(kind: String): String = "Letzter Eigentümer."
 
-    override val ownershipByLink: String = "Kein Eigentum per Link."
+    override val sharingByLink: String = "Kein Eigentum per Link."
 
     override def subjectMissing: String = "Niemand gefunden."
 
@@ -418,7 +418,7 @@ object EndpointsSuite:
     : IO[Unit] = TestDb
     .open("endpoints")
     .use: db =>
-      val groups = GroupStore(TestDb.tables, db)
+      val groups = TestDb.groupStore(db)
       val auth   = AuthService(
         UserStore(TestDb.tables, db),
         Fixtures.cheap.copy(guests = guests),

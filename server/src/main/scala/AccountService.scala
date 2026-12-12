@@ -7,9 +7,9 @@ import cats.effect.syntax.all.*
 import cats.syntax.all.*
 import com.alecdorrington.hecate.api.Protocol
 import com.alecdorrington.hecate.model.{
-  Access, AccountCreation, AuthRefusal, CreatedAccount, Gated, Grant,
+  AccountCreation, Action, AuthRefusal, CreatedAccount, Gated, Grant,
   ManagedAccount, NamedSubject, Password, PasswordSet, Permitted, Resource,
-  Subject, User, UsernameChange,
+  ResourceKind, Role, Subject, User, UsernameChange,
 }
 import java.security.SecureRandom
 import scala.util.{Failure, Success}
@@ -19,11 +19,11 @@ import slick.dbio.DBIO
   * A service for accounts their users do not manage alone: creating accounts
   * for others to use, and managing them. An account is a resource
   * ([[Resource.user]]), and grants over it decide who manages it, shared
-  * through [[SharingService]] as any resource's are: [[Access.View]] to see it,
-  * [[Access.Edit]] to rename it, set its password, suspend it and answer its
-  * invitations (see [[GroupStore.accept]]), and [[Access.Own]] to delete it,
-  * release it and choose who manages it. Below the level an action needs, an
-  * account is missing.
+  * through [[SharingService]] as any resource's are ([[ResourceKind.User]]):
+  * [[Action.View]] to see it, [[Action.Edit]] to rename it, set its password,
+  * suspend it and answer its invitations (see [[GroupStore.accept]]), and
+  * [[Action.Delete]] to delete or release it. To anyone who may not take the
+  * action asked for, an account is missing.
   *
   * Its user's own powers over it come from being signed in as it, never from a
   * grant, so nobody manages their own account through this service
@@ -96,8 +96,8 @@ final class AccountService
   private val checks = Ref.unsafe[IO, Map[Long, List[(Long, Int)]]](Map.empty)
 
   /**
-    * Lists the accounts a user manages, holding at least [[Access.View]] over
-    * them, never their own.
+    * Lists the accounts a user manages, those they may take [[Action.View]]
+    * over them, never their own.
     *
     * @param user
     *   The signed-in user.
@@ -107,19 +107,19 @@ final class AccountService
     */
   def list(user: User): Answer[List[ManagedAccount]] = failures.attempt(db.run(
     for
-      levels <- grants.levelsAt(user.id, Resource.userKind)
-      ids = levels.keys.toSeq
+      held <- grants.actionsOverAt(user.id, Resource.userKind)
+      ids = held.keys.toSeq
       rows <- ifAny(ids)(Seq.empty[UserRow]): wanted =>
         tables.users.filter(_.id inSet wanted).sortBy(_.usernameKey).result
       suspended   <- users.suspendedAmong(ids)
       temporary   <- users.temporaryAmong(ids)
-      managers    <- grants.managersAt(Resource.userKind, ids, Access.View)
+      managers    <- grants.managersAt(Resource.userKind, ids, Action.View)
       invitations <- groups.invitationsOf(ids)
     yield rows
       .map(row =>
         ManagedAccount(
           row.toUser,
-          levels(row.id),
+          held(row.id),
           suspended(row.id),
           temporary(row.id),
           managers.getOrElse(row.id, List.empty),
@@ -127,7 +127,7 @@ final class AccountService
             .getOrElse(row.id, List.empty)
             .map(invitation =>
               // Who sent it is shown only to those who may answer it.
-              if levels(row.id).includes(Access.Edit) then invitation
+              if Action.Edit.coveredBy(held(row.id)) then invitation
               else invitation.copy(inviter = Gated.Withheld),
             ),
         ),
@@ -151,7 +151,7 @@ final class AccountService
         .managersAt(
           Resource.userKind,
           Seq(user.id),
-          Access.View,
+          Action.View,
         )
         .map(_.getOrElse(user.id, List.empty)),
     ))
@@ -268,7 +268,7 @@ final class AccountService
           Option.when(username.isEmpty)(AuthRefusal.UsernameEmpty),
         )(
           db.run(
-              managing(user.id, account, Access.Edit)(
+              managing(user.id, account, Action.Edit)(
                 users.rename(account, username).map(_ => ()),
               ).transactionally.asTry,
             )
@@ -326,7 +326,7 @@ final class AccountService
         .product(IO.realTime)
         .flatMap((hash, now) =>
           db.run(
-            managing(user.id, account, Access.Edit)(
+            managing(user.id, account, Action.Edit)(
               users.setPassword(account, hash, user.id, now.toMillis),
             ).transactionally,
           ),
@@ -364,7 +364,7 @@ final class AccountService
     )
     : Answer[Unit] = failures
     .attempt(db.run(
-      managing(user.id, account, Access.Edit)(users.suspend(account, suspended))
+      managing(user.id, account, Action.Edit)(users.suspend(account, suspended))
         .transactionally,
     ))
     .flatTap(done =>
@@ -388,7 +388,7 @@ final class AccountService
     */
   def release(user: User, account: Long): Answer[Unit] = failures
     .attempt(db.run(
-      managing(user.id, account, Access.Own)(
+      managing(user.id, account, Action.Delete)(
         grants
           .holding(Resource.user(account))
           .flatMap(formerly => grants.release(account).map(_ => formerly)),
@@ -452,7 +452,7 @@ final class AccountService
         .attempt(db.run((for
           formerly <- grants.holding(Resource.user(account))
           objected <- store.deleting(account)(
-            permitted(user.id, account, Access.Own) >> objection,
+            permitted(user.id, account, Action.Delete) >> objection,
           )
         yield objected.toLeft(formerly)).transactionally))
         .flatTap(
@@ -467,31 +467,31 @@ final class AccountService
         .map(_.map(_.left.toOption))
 
   /**
-    * Runs a change to an account once the user is found to hold at least the
-    * given access over it, under its user's row lock.
+    * Runs a change to an account once the user is found to be let take an
+    * action over it, under its user's row lock.
     */
   private def managing[X]
-    (user: Long, account: Long, least: Access)
+    (user: Long, account: Long, action: Action)
     (change: DBIO[X])
     : DBIO[X] =
     for
       _      <- tables.lockUser(account)
-      _      <- permitted(user, account, least)
+      _      <- permitted(user, account, action)
       result <- change
     yield result
 
   /**
-    * Refuses unless the user holds at least the given access over another's
-    * account; below it, the account is missing.
+    * Refuses unless the user may take an action over another's account; to
+    * anyone else, the account is missing.
     */
-  private def permitted(user: Long, account: Long, least: Access): DBIO[Unit] =
+  private def permitted(user: Long, account: Long, action: Action): DBIO[Unit] =
     if user == account then DBIO.failed(AuthProblem(AuthRefusal.ManagingSelf))
     else
       grants
-        .accessAt(user, Resource.user(account))
-        .flatMap(level =>
+        .mayAt(user, Resource.user(account), action)
+        .flatMap(allowed =>
           refuseUnless(
-            level.exists(_.includes(least)),
+            allowed,
             AuthRefusal.ResourceMissing(Resource.userKind),
           ),
         )
@@ -535,12 +535,14 @@ final class AccountService
     : IO[Option[AuthRefusal]] =
     for
       addressable <- grants.mayAddress(user.id, owner)
-      changeable  <- grants.access(user.id, Resource.group(group))
+      changeable  <- grants.may(
+        user.id,
+        Resource.group(group),
+        Action.Edit,
+      )
     yield Option
       .unless(addressable)(AuthRefusal.SubjectMissing)
-      .orElse(Option.unless(changeable.exists(_.includes(Access.Edit)))(
-        AuthRefusal.GroupMissing,
-      ))
+      .orElse(Option.unless(changeable)(AuthRefusal.GroupMissing))
 
   /** Refuses usernames already held, before anything is hashed. */
   private def taken(creation: AccountCreation): IO[Option[AuthRefusal]] = users
@@ -618,7 +620,7 @@ final class AccountService
                 grants.grant(Grant(
                   Resource.user(created.id),
                   owner,
-                  Access.Own,
+                  Role.Owner,
                 )),
               )*,
             )

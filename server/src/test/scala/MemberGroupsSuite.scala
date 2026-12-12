@@ -6,8 +6,8 @@ import cats.effect.IO
 import cats.syntax.all.*
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  Access, Gated, Group, GroupDetails, Invitation, Invitee, InviteStatus,
-  ManagedGroup, NamedSubject, Resource, Subject, User,
+  Action, Gated, Group, GroupDetails, Invitation, Invitee, InviteStatus,
+  ManagedGroup, NamedSubject, Resource, Role, Subject, User,
 }
 import munit.CatsEffectSuite
 
@@ -23,7 +23,7 @@ class MemberGroupsSuite extends CatsEffectSuite:
     .open(s"member-groups-$name")
     .use(db =>
       check(
-        GroupStore(TestDb.tables, db),
+        TestDb.groupStore(db),
         UserStore(TestDb.tables, db),
         db,
       ),
@@ -458,11 +458,11 @@ class MemberGroupsSuite extends CatsEffectSuite:
           club.id,
           Invitee.Group(choir.id),
         )
-        grants = GrantStore(TestDb.tables, db)
+        grants = TestDb.grantStore(db)
         _ <- Fixtures.grant(grants, db)(
           Resource("book", 1),
           Subject.Group(club.id),
-          Access.View,
+          Role.Viewer,
         )
         holders <- grants.holders(Resource("book", 1))
       yield assert(

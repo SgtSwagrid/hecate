@@ -3,7 +3,7 @@ package server
 
 import cats.effect.IO
 import com.alecdorrington.hecate.model.{
-  Access, Credentials, Grant, Invitation, Invitee, NamedSubject, Resource,
+  Action, Credentials, Grant, Invitation, Invitee, NamedSubject, Resource, Role,
   Subject, User,
 }
 
@@ -69,9 +69,9 @@ object Fixtures:
     (
       resource: Resource,
       subject: Subject,
-      access: Access,
+      role: Role,
     )
-    : IO[Unit] = db.run(grants.grant(Grant(resource, subject, access)))
+    : IO[Unit] = db.run(grants.grant(Grant(resource, subject, role)))
 
   /** The subjects a user acts as: themselves and the given groups. */
   def reach(user: Long, groups: Long*): List[Subject] = Subject.User(user) ::

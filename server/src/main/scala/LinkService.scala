@@ -13,8 +13,9 @@ import slick.dbio.DBIO
 
 /**
   * A service that previews and follows invite links. A link to a group joins
-  * it; a link to a resource grants its access, never lowering what the follower
-  * holds. The host makes links to its resources through [[LinkStore]].
+  * it; a link to a resource grants its role, never taking away an action the
+  * follower may take. The host makes links to its resources through
+  * [[LinkStore]].
   *
   * Codes are short enough to guess, so a user who tries too many that lead
   * nowhere within `window` finds every code leads nowhere until it passes.
@@ -162,9 +163,14 @@ final class LinkService
         resources(resource).flatMap(present(_)).map(_ -> false)
 
   private def has(user: Long, target: LinkTarget): IO[Boolean] = target match
-    case LinkTarget.Joining(_)                => IO.pure(false)
-    case LinkTarget.Sharing(resource, access) =>
-      grants.access(user, resource).map(_.exists(_.includes(access)))
+    case LinkTarget.Joining(_)              => IO.pure(false)
+    case LinkTarget.Sharing(resource, role) => grants
+        .actions(user, resource)
+        .map(held =>
+          grants
+            .kind(resource.kind)
+            .exists(_.actionsOf(role).forall(_.coveredBy(held))),
+        )
 
   private def take(user: Long, code: String): IO[LinkTarget] =
     for
@@ -191,14 +197,14 @@ final class LinkService
       target: LinkTarget,
     )
     : DBIO[Unit] = target match
-    case LinkTarget.Joining(group) => groups.follow(user, group, code)
-    case LinkTarget.Sharing(resource, access) =>
+    case LinkTarget.Joining(group)          => groups.follow(user, group, code)
+    case LinkTarget.Sharing(resource, role) =>
       for
         _     <- resources(resource).flatMap(present(_))
         again <- links.find(code)
         _     <-
           if again.flatMap(_._1.target).contains(target) then
-            grants.raise(Grant(resource, Subject.User(user), access))
+            grants.raise(Grant(resource, Subject.User(user), role))
           else DBIO.failed(AuthProblem(AuthRefusal.LinkMissing))
       yield ()
 
@@ -218,9 +224,18 @@ final class LinkService
         if blocked || code.length > InviteCode.length then IO.pure(None)
         else db.run(links.find(code))
       leading <- link
-        .flatMap((row, inviter) => row.target.map(_ -> inviter))
+        .flatMap((row, inviter) => row.target.filter(usable).map(_ -> inviter))
         .fold(missed(who, now))(IO.pure)
     yield leading
+
+  /**
+    * Whether a link leads anywhere: a link granting a role its resource's kind
+    * no longer accepts, or of a kind not registered, leads nowhere.
+    */
+  private def usable(target: LinkTarget): Boolean = target match
+    case LinkTarget.Joining(_)              => true
+    case LinkTarget.Sharing(resource, role) =>
+      grants.accepts(resource.kind, role)
 
   private def missed(who: Option[Long], now: Long): IO[Nothing] = misses
     .update(tried =>

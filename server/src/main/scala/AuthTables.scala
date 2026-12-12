@@ -2,7 +2,7 @@ package com.alecdorrington.hecate
 package server
 
 import com.alecdorrington.hecate.model.{
-  Access, Grant, Group, LinkTarget, Resource, Subject, User,
+  Grant, Group, LinkTarget, Resource, Role, Subject, User,
 }
 import java.util.Locale
 import slick.jdbc.{
@@ -169,7 +169,7 @@ final class AuthTables
     def groupId      = column[Option[Long]]("group_id")
     def resourceKind = column[Option[String]]("resource_kind")
     def resourceId   = column[Option[Long]]("resource_id")
-    def access       = column[Option[String]]("access")
+    def role         = column[Option[String]]("role")
 
     def byGroup = index(
       s"${ prefix }invite_links_group",
@@ -186,14 +186,8 @@ final class AuthTables
       creatorId,
     )
 
-    override def * = (
-      code,
-      creatorId,
-      groupId,
-      resourceKind,
-      resourceId,
-      access,
-    ).mapTo[InviteLinkRow]
+    override def * = (code, creatorId, groupId, resourceKind, resourceId, role)
+      .mapTo[InviteLinkRow]
 
   /** A table of grants, with the columns of [[GrantRow]]. */
   final class Grants
@@ -205,7 +199,7 @@ final class AuthTables
     def resourceId   = column[Long]("resource_id")
     def subjectKind  = column[String]("subject_kind")
     def subjectId    = column[Long]("subject_id")
-    def access       = column[String]("access")
+    def role         = column[String]("role")
 
     def byResource = index(
       s"${ prefix }grants_resource",
@@ -223,7 +217,7 @@ final class AuthTables
       resourceId,
       subjectKind,
       subjectId,
-      access,
+      role,
     ).mapTo[GrantRow]
 
   /** A table of unused recovery codes, with the columns of [[RecoveryCodeRow]]. */
@@ -422,6 +416,7 @@ final class AuthTables
       rebuildMembers,
       rebuildInvitations,
       carryNestingOver,
+      renameRoles,
     ))
 
   /**
@@ -459,6 +454,31 @@ final class AuthTables
         .filter(_.subjectKind === "person")
         .map(_.subjectKind)
         .update(Subject.userKind)
+    yield ()
+
+  /**
+    * Renames the `access` column of the grants and invite links, if they have
+    * one, to `role`, and rewrites the levels stored there as the roles that
+    * replace them: `view` as `viewer`, `edit` as `editor` and `own` as `owner`.
+    * Each step checks for itself, so that an interrupted upgrade finishes; no
+    * role may be named as a level was (see [[GrantStore]]), so that this never
+    * rewrites one.
+    */
+  private def renameRoles: DBIO[Unit] =
+    def rename(table: String) = columnsOf(table).flatMap(held =>
+      if held("access") then renameColumn(table, "access", "role").map(_ => ())
+      else DBIO.unit,
+    )
+    val renamed = AuthTables.formerLevels.toSeq
+    for
+      _ <- rename(grants.baseTableRow.tableName)
+      _ <- rename(inviteLinks.baseTableRow.tableName)
+      _ <- DBIO.sequence(renamed.map((level, role) =>
+        grants.filter(_.role === level).map(_.role).update(role.name),
+      ))
+      _ <- DBIO.sequence(renamed.map((level, role) =>
+        inviteLinks.filter(_.role === level).map(_.role).update(Some(role.name)),
+      ))
     yield ()
 
   /**
@@ -929,9 +949,9 @@ final case class RequestRow(groupId: Long, userId: Long)
   * @param resourceId
   *   The identifier of the resource among those of its kind, if any.
   *
-  * @param access
-  *   The stored code of the access following the link grants (see
-  *   [[Access.code]]), if it leads to a resource.
+  * @param role
+  *   The name of the role following the link grants (see [[Role.name]]), if it
+  *   leads to a resource.
   */
 final case class InviteLinkRow
   (
@@ -940,7 +960,7 @@ final case class InviteLinkRow
     groupId: Option[Long],
     resourceKind: Option[String],
     resourceId: Option[Long],
-    access: Option[String],
+    role: Option[String],
   ):
 
   /**
@@ -951,10 +971,10 @@ final case class InviteLinkRow
     .map(LinkTarget.Joining(_))
     .orElse(
       for
-        kind  <- resourceKind
-        id    <- resourceId
-        level <- access.flatMap(Access.fromCode)
-      yield LinkTarget.Sharing(Resource(kind, id), level),
+        kind <- resourceKind
+        id   <- resourceId
+        name <- role
+      yield LinkTarget.Sharing(Resource(kind, id), Role(name)),
     )
 
 object InviteLinkRow:
@@ -989,13 +1009,13 @@ object InviteLinkRow:
         None,
         None,
       )
-    case LinkTarget.Sharing(resource, access) => InviteLinkRow(
+    case LinkTarget.Sharing(resource, role) => InviteLinkRow(
         code,
         creatorId,
         None,
         Some(resource.kind),
         Some(resource.id),
-        Some(access.code),
+        Some(role.name),
       )
 
 /**
@@ -1146,8 +1166,8 @@ enum EmailPurpose(val code: String):
   * @param subjectId
   *   The identifier of the user or group.
   *
-  * @param access
-  *   The stored code of the level of access (see [[Access.code]]).
+  * @param role
+  *   The name of the role granted (see [[Role.name]]).
   */
 final case class GrantRow
   (
@@ -1156,22 +1176,21 @@ final case class GrantRow
     resourceId: Long,
     subjectKind: String,
     subjectId: Long,
-    access: String,
+    role: String,
   ):
 
   /**
-    * The grant this row stores, or `None` if it names a subject kind or level
-    * this version does not know, so that the row confers nothing.
+    * The grant this row stores, or `None` if it names a subject kind this
+    * version does not know, so that the row confers nothing. A role the
+    * resource's kind does not accept confers nothing either, but is read.
     */
-  def toGrant: Option[Grant] =
-    for
-      subject <- Subject.of(subjectKind, subjectId)
-      level   <- Access.fromCode(access)
-    yield Grant(
+  def toGrant: Option[Grant] = Subject
+    .of(subjectKind, subjectId)
+    .map(Grant(
       Resource(resourceKind, resourceId),
-      subject,
-      level,
-    )
+      _,
+      Role(role),
+    ))
 
 object GrantRow:
 
@@ -1190,5 +1209,17 @@ object GrantRow:
     grant.resource.id,
     grant.subject.kind,
     grant.subject.id,
-    grant.access.code,
+    grant.role.name,
+  )
+
+object AuthTables:
+
+  /**
+    * The levels of access grants and links stored before roles replaced them,
+    * each with the role that replaces it. No role may take one of their names.
+    */
+  private[server] val formerLevels: Map[String, Role] = Map(
+    "view" -> Role.Viewer,
+    "edit" -> Role.Editor,
+    "own"  -> Role.Owner,
   )

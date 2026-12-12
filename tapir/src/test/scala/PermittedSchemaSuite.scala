@@ -20,7 +20,7 @@ class PermittedSchemaSuite extends FunSuite:
   test("a permitted value, a subject and a gated part name their fields"):
     assertEquals(
       fields(summon[Schema[Permitted[Grant]]]),
-      List("value", "access"),
+      List("value", "actions"),
     )
     assertEquals(
       fields(summon[Schema[Subject]]),
