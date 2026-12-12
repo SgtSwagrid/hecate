@@ -384,6 +384,52 @@ class OwnershipSuite extends CatsEffectSuite:
         assertEquals(theirs, None)
         assertEquals(holders, Set(operator.id, two.id))
 
+  test("a member may address a group that runs their group, not its members"):
+    withStores("admins", Set.empty): world =>
+      import world.*
+      for
+        head   <- register(users, "head")
+        admin  <- register(users, "admin")
+        member <- register(users, "member")
+        admins <- groups.create(head.id, GroupDetails("Admins"))
+        _      <- enrol(groups, head, admins.id, admin)
+        staff  <- groups.create(head.id, GroupDetails("Staff"))
+        _      <- enrol(groups, head, staff.id, member)
+        _      <- give(
+          Resource.group(staff.id),
+          Subject.Group(admins.id),
+          Role.Owner,
+        )
+        // A group that may only change theirs is not shown to its members.
+        helpers <- groups.create(head.id, GroupDetails("Helpers"))
+        _       <- give(
+          Resource.group(staff.id),
+          Subject.Group(helpers.id),
+          Role.Editor,
+        )
+        editors <- groups
+          .grants
+          .mayAddress(member.id, Subject.Group(helpers.id))
+        listed  <- groups.grants.addressable(member.id)
+        runners <- groups.grants.mayAddress(member.id, Subject.Group(admins.id))
+        oneOfThem <- groups.grants.mayAddress(member.id, Subject.User(admin.id))
+      yield
+        assert(
+          listed.contains(Subject.Group(admins.id)),
+          listed,
+        )
+        assert(
+          !listed.contains(Subject.User(admin.id)),
+          listed,
+        )
+        assert(
+          !listed.contains(Subject.Group(helpers.id)),
+          listed,
+        )
+        assert(runners)
+        assert(!editors)
+        assert(!oneOfThem)
+
 object OwnershipSuite:
 
   /** A refusal as the store reports it, in English. */

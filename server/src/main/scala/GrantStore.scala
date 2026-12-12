@@ -26,9 +26,10 @@ import slick.dbio.DBIO
   * [[AuthTables.createIfNotExists]]). [[unaccepted]] finds grants stored that
   * confer nothing, for the host to check when it starts.
   *
-  * A grant reaching a user over their own account ([[Resource.user]]) confers
-  * nothing on them, as their powers over it come from being signed in as it:
-  * they hold no access over it here, and are never among its holders.
+  * An account ([[Resource.user]]) is a resource like any other: its user owns
+  * it from the start ([[UserStore.register]]), and someone else owning it
+  * manages it. What its user may do by being signed in as it, such as changing
+  * their password, needs no grant.
   *
   * Writes are returned as actions to compose into the host's transactions. A
   * subject holds at most one grant per resource only if the caller locks the
@@ -415,9 +416,9 @@ final class GrantStore
   /** As [[actions]], in the caller's transaction. */
   private[server] def actionsAt
     (user: Long, resource: Resource)
-    : DBIO[Set[Action]] =
-    if GrantStore.ownAccount(user, resource) then DBIO.successful(Set.empty)
-    else subjects.subjectsAt(user).flatMap(actionsHeld(_, resource))
+    : DBIO[Set[Action]] = subjects
+    .subjectsAt(user)
+    .flatMap(actionsHeld(_, resource))
 
   /**
     * Checks whether the grants reaching a user let them take an action over a
@@ -470,7 +471,6 @@ final class GrantStore
     */
   def accessible(user: Long, kind: String, action: Action): IO[Set[Long]] = db
     .run(subjects.subjectsAt(user).flatMap(accessibleAt(_, kind, action)))
-    .map(ids => if kind == Resource.userKind then ids - user else ids)
 
   /**
     * Resolves, in one query, the actions a user may take over every resource of
@@ -503,10 +503,7 @@ final class GrantStore
     *   An action yielding each resource's identifier mapped to the actions.
     */
   def actionsOverAt(user: Long, kind: String): DBIO[Map[Long, Set[Action]]] =
-    subjects
-      .subjectsAt(user)
-      .flatMap(actionsOverOf(_, kind))
-      .map(held => if kind == Resource.userKind then held - user else held)
+    subjects.subjectsAt(user).flatMap(actionsOverOf(_, kind))
 
   /**
     * Finds every user whom grants letting their holders take an action over a
@@ -544,9 +541,6 @@ final class GrantStore
         .map(_.subject),
     )
     .flatMap(subjects.usersOf)
-    .map(users =>
-      if resource.kind == Resource.userKind then users - resource.id else users,
-    )
 
   /**
     * Whoever owns each group, the system first, then people by username, then
@@ -661,17 +655,11 @@ final class GrantStore
                   _ =>
                     for
                       formerly <- holding(resource)
-                      // Nobody holds a grant over their own account, which is
-                      // theirs alone again.
-                      _ <-
-                        if GrantStore.ownAccount(user, resource) then
-                          release(user)
-                        else
-                          grant(Grant(
-                            resource,
-                            Subject.User(user),
-                            ownerOf(resource.kind),
-                          ))
+                      _        <- grant(Grant(
+                        resource,
+                        Subject.User(user),
+                        ownerOf(resource.kind),
+                      ))
                     yield Some(resource -> formerly),
                 ),
               ),
@@ -681,13 +669,19 @@ final class GrantStore
     )
 
   /**
-    * Makes an account its user's alone again: every grant over it withdrawn,
-    * and any suspension lifted. Callers must hold the user's row locked.
+    * Lifts an account's suspension once nobody but its user holds a grant over
+    * it, as only its managers suspend it, and nobody manages it any more. In
+    * the caller's transaction, which should hold the user's row locked.
     */
-  private[server] def release(user: Long): DBIO[Unit] = DBIO.seq(
-    revokeOver(Resource.user(user)),
-    tables.suspensions.filter(_.userId === user).delete,
-  )
+  private[server] def liftUnlessManaged(account: Long): DBIO[Unit] = rowsOver(
+    Resource.user(account),
+  ).filterNot(heldBy(_, Subject.User(account)))
+    .exists
+    .result
+    .flatMap(managed =>
+      if managed then DBIO.unit
+      else tables.suspensions.filter(_.userId === account).delete.unit,
+    )
 
   /**
     * Finds the groups a user's account takes with it: those they alone own, and
@@ -705,9 +699,11 @@ final class GrantStore
 
   /**
     * Lists the subjects a user may address: themselves, the system if they act
-    * for it, the groups they may change, and those groups' accepted members.
-    * Invitees are excluded, as addressing someone gives them something, which
-    * needs a relation they agreed to.
+    * for it, the groups they may change, those groups' accepted members, and
+    * the groups that own a group they belong to (so that a member may give
+    * something to whoever runs their group). Invitees are excluded, as
+    * addressing someone gives them something, which needs a relation they
+    * agreed to.
     *
     * @param user
     *   The identifier of the user.
@@ -719,15 +715,16 @@ final class GrantStore
     for
       acting   <- subjects.subjectsAt(user)
       groups   <- accessibleAt(acting, Resource.groupKind, Action.Edit)
+      admins   <- adminsOf(user)
       existing <- tables
         .groups
-        .filter(_.id inSet groups)
+        .filter(_.id inSet (groups ++ admins))
         .sortBy(_.id)
         .map(_.id)
         .result
       members <- subjects
         .memberPairs
-        .filter(_._1 inSet existing)
+        .filter(_._1 inSet existing.filter(groups))
         .map(_._2)
         .distinct
         .sortBy(identity)
@@ -772,10 +769,25 @@ final class GrantStore
         .exists
         .result
         .flatMap(found =>
-          if found then mayAt(user, Resource.group(id), Action.Edit)
+          if found then
+            mayAt(user, Resource.group(id), Action.Edit).flatMap(changes =>
+              if changes then DBIO.successful(true)
+              else adminsOf(user).map(_(id)),
+            )
           else DBIO.successful(false),
         )
     case Subject.System => subjects.actsForSystem(user)
+
+  /**
+    * The groups that own a group the user belongs to, directly or through other
+    * groups: those that run the user's groups, whom members see already and may
+    * address, though not their members.
+    */
+  private def adminsOf(user: Long): DBIO[Set[Long]] =
+    for
+      groups   <- subjects.enclosingAt(user)
+      managers <- rowsAt(Resource.groupKind, groups)(owning)
+    yield managers.map(_.subject).collect { case Subject.Group(id) => id }.toSet
 
   /** The actions any of some subjects may take over a resource. */
   private[server] def actionsHeld
@@ -944,10 +956,6 @@ object GrantStore:
       case Subject.User(_)  => 1
       case Subject.Group(_) => 2
     (rank, holder.name.getOrElse(""))
-
-  /** Whether a resource is the user's own account. */
-  private[server] def ownAccount(user: Long, resource: Resource): Boolean =
-    resource == Resource.user(user)
 
   /**
     * Checks and indexes the kinds a store registers: groups, accounts and the

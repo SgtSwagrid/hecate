@@ -19,12 +19,14 @@ import slick.dbio.DBIO
   * for the role its link grants. A resource is never left without an owner
   * ([[ResourceKind.owns]]), no link lets anyone share, and only a subject the
   * sharer may address ([[GrantStore.mayAddress]]) is granted anything. A
-  * resource of a kind the grants do not register is missing. Nobody is granted
-  * anything over their own account ([[Resource.user]]), and an account has no
-  * invite link, as following one would let anyone manage it: making one is
-  * refused as if the account were missing. Every change locks the resource's
-  * row first, through `resources`, so that two owners giving up ownership at
-  * once cannot each see the other still owning it.
+  * resource of a kind the grants do not register is missing. An account
+  * ([[Resource.user]]) is shared with users alone, never a group, as each of
+  * its members would manage it; its owners release it by making its user its
+  * owner and withdrawing their own grants. An account has no invite link, as
+  * following one would let anyone manage it: making one is refused as if the
+  * account were missing. Every change locks the resource's row first, through
+  * `resources`, so that two owners giving up ownership at once cannot each see
+  * the other still owning it.
   *
   * @param links
   *   The store of invite links.
@@ -112,15 +114,13 @@ final class SharingService
       role: Role,
     )
     : Answer[Unit] = checked(
-    Option.when(
-      subject == Subject.User(resource.id) && resource.kind == Resource.userKind,
-    )(AuthRefusal.ManagingSelf),
-    // A group managing an account would make each of its members a manager.
+    // A group managing an account would make each of its members a manager,
+    // and the system each operator, the account's own user perhaps among them.
     Option.when(
       resource.kind == Resource.userKind &&
       (subject match
-        case Subject.Group(_) => true
-        case _                => false),
+        case Subject.User(_) => false
+        case _               => true),
     )(AuthRefusal.SubjectMissing),
   )(sharing(user, resource)((kind, held) =>
     refused(
@@ -336,6 +336,10 @@ final class SharingService
       _ <- role.fold(grants.revoke(resource, subject))(granted =>
         grants.grant(Grant(resource, subject, granted)),
       )
+      _ <-
+        if resource.kind == Resource.userKind then
+          grants.liftUnlessManaged(resource.id)
+        else DBIO.unit
     yield formerly,
   ).flatMap(formerly => told(resource, formerly))
 

@@ -321,8 +321,8 @@ final class AuthService
   /**
     * Deletes a user's account (see [[AccountStore.delete]]) once their password
     * is confirmed; a guest's needs none. Refused if the service has no
-    * [[AccountStore]], and while anyone manages the account, as deleting it is
-    * then theirs alone ([[AuthRefusal.AccountManaged]]).
+    * [[AccountStore]], and unless the user may delete their account, as they
+    * may while they own it ([[AuthRefusal.AccountManaged]]).
     *
     * @param user
     *   The signed-in user.
