@@ -595,8 +595,8 @@ class ManagedAccountsSuite extends CatsEffectSuite:
           Subject.Group(staff.id),
           Access.Own,
         )
-        own      <- permissions.access(member.id, Resource.user(member.id))
-        theirs   <- permissions.access(coach.id, Resource.user(member.id))
+        own      <- grants.access(member.id, Resource.user(member.id))
+        theirs   <- grants.access(coach.id, Resource.user(member.id))
         listed   <- service.list(member)
         selfEdit <- service.suspend(member, member.id, true)
         selfMade <- sharing.grant(
@@ -732,8 +732,6 @@ object ManagedAccountsSuite:
     val users: UserStore   = UserStore(TestDb.tables, db)
     val grants: GrantStore = GrantStore(TestDb.tables, db)
     val groups: GroupStore = GroupStore(TestDb.tables, db)
-
-    val permissions: Permissions = Permissions(groups, grants)
 
     val accounts: AccountStore = AccountStore(
       TestDb.tables,

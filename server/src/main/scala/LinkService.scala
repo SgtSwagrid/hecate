@@ -82,8 +82,6 @@ final class LinkService
     */
   private val misses = Ref.unsafe[IO, Map[Option[Long], List[Long]]](Map.empty)
 
-  private val permissions = Permissions(groups, grants)
-
   /**
     * Shows a user where an invite link leads before they follow it.
     *
@@ -165,7 +163,7 @@ final class LinkService
   private def has(user: Long, target: LinkTarget): IO[Boolean] = target match
     case LinkTarget.Joining(_)                => IO.pure(false)
     case LinkTarget.Sharing(resource, access) =>
-      permissions.access(user, resource).map(_.exists(_.includes(access)))
+      grants.access(user, resource).map(_.exists(_.includes(access)))
 
   private def take(user: Long, code: String): IO[LinkTarget] =
     for

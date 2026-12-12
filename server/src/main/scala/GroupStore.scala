@@ -11,8 +11,7 @@ import java.sql.SQLException
 import slick.dbio.DBIO
 
 /**
-  * A store of user groups, their memberships, invitations and requests to join,
-  * and of the subjects each user acts as.
+  * A store of user groups, their memberships, invitations and requests to join.
   *
   * A group is a resource ([[Resource.group]]), and grants over it decide who
   * manages it: [[Access.View]] to see who is in it, [[Access.Edit]] to change
@@ -47,6 +46,10 @@ import slick.dbio.DBIO
   * @param db
   *   The database to run queries against.
   *
+  * @param grants
+  *   The store of grants, which decide who manages each group, and whose
+  *   [[Subjects]] decide whom each user acts as. Pass the services the same.
+  *
   * @param cascade
   *   The hook deleting the host's rows for groups about to be deleted, run in
   *   the same transaction before the groups go. The groups' grants are revoked
@@ -58,37 +61,36 @@ import slick.dbio.DBIO
   *   deleted group's resources pass to whoever deleted it under these locks.
   *   Groups are looked up by this store itself (see [[named]]). The default
   *   locks nothing and finds every resource.
-  *
-  * @param operators
-  *   The email addresses of the users who act for the system
-  *   ([[Subject.System]]), matched in any case, and only once confirmed.
   */
 final class GroupStore
   (
     tables: AuthTables,
     db: Transactor,
+    val grants: GrantStore,
     cascade: Seq[Subject] => DBIO[Unit] = _ => DBIO.unit,
     resources: Resource => DBIO[Option[String]] = GroupStore.everywhere,
-    operators: Set[String] = Set.empty,
   ):
+
+  /**
+    * A store of groups with no cascade, finding every resource, whose users act
+    * as themselves and their groups alone.
+    *
+    * @param tables
+    *   The tables to store the groups in.
+    *
+    * @param db
+    *   The database to run queries against.
+    */
+  def this(tables: AuthTables, db: Transactor) =
+    this(tables, db, GrantStore(tables, db))
 
   import tables.profile.api.*
 
   private type Pairs = Query[(Rep[Long], Rep[Long]), (Long, Long), Seq]
 
-  private val grants = GrantStore(tables, db)
+  private val subjects = grants.subjects
 
   private val links = LinkStore(tables)
-
-  private val permissions = Permissions(this, grants)
-
-  private val acting = operators.map(EmailAddress.normalise)
-
-  // Each group paired with its members of one kind.
-  private def membersOfKind(kind: String): Pairs = tables
-    .members
-    .filter(_.memberKind === kind)
-    .map(row => (row.groupId, row.memberId))
 
   // Each group paired with its invitees of one kind.
   private def inviteesOfKind(kind: String): Pairs = tables
@@ -96,7 +98,7 @@ final class GroupStore
     .filter(_.inviteeKind === kind)
     .map(row => (row.groupId, row.inviteeId))
 
-  private val memberPairs: Pairs = membersOfKind(Subject.userKind)
+  private val memberPairs: Pairs = subjects.memberPairs
 
   private val invitationPairs: Pairs = inviteesOfKind(Subject.userKind)
 
@@ -104,13 +106,9 @@ final class GroupStore
     .requests
     .map(row => (row.groupId, row.userId))
 
-  private val memberGroupPairs: Pairs = membersOfKind(Subject.groupKind)
+  private val memberGroupPairs: Pairs = subjects.memberGroupPairs
 
-  // Each member group paired with the group it is a member of.
-  private val memberOfPairs: Pairs = tables
-    .members
-    .filter(_.memberKind === Subject.groupKind)
-    .map(row => (row.memberId, row.groupId))
+  private val memberOfPairs: Pairs = subjects.memberOfPairs
 
   private val groupInvitationPairs: Pairs = inviteesOfKind(Subject.groupKind)
 
@@ -128,59 +126,6 @@ final class GroupStore
     else resources(resource)
 
   /**
-    * Lists the subjects a user acts as: themselves, every group they belong to
-    * ([[enclosing]]), and [[Subject.System]] if their confirmed email address
-    * is among the operators'.
-    *
-    * @param user
-    *   The identifier of the user.
-    *
-    * @return
-    *   An effect producing the subjects, the user first.
-    */
-  def subjectsOf(user: Long): IO[List[Subject]] = db.run(subjectsAt(user))
-
-  /** As [[subjectsOf]], in the caller's transaction. */
-  private[server] def subjectsAt(user: Long): DBIO[List[Subject]] =
-    for
-      groups <- enclosingAt(user)
-      system <- actsForSystem(user)
-    yield (Subject.User(user) :: groups.map(Subject.Group(_))) ++
-      Option.when(system)(Subject.System)
-
-  private def actsForSystem(user: Long): DBIO[Boolean] =
-    if acting.isEmpty then DBIO.successful(false)
-    else
-      tables
-        .users
-        .filter(_.id === user)
-        .map(_.email)
-        .result
-        .headOption
-        .map(_.flatten.exists(acting))
-
-  /**
-    * Finds every user some subjects reach: the people themselves, the members
-    * of the groups or of any group within them, and everyone acting for the
-    * system. In the caller's transaction.
-    */
-  private[server] def usersOf(subjects: Seq[Subject]): DBIO[Set[Long]] =
-    for
-      members <- membersBeneath(subjects.collect { case Subject.Group(id) =>
-        id
-      })
-      system <-
-        if subjects.contains(Subject.System) then operatorIds
-        else DBIO.successful(Set.empty[Long])
-    yield members.toSet ++ system ++ subjects.collect { case Subject.User(id) =>
-      id
-    }
-
-  private def operatorIds: DBIO[Set[Long]] =
-    ifAny(acting.toSeq)(Set.empty[Long]): addresses =>
-      tables.users.filter(_.email inSet addresses).map(_.id).result.map(_.toSet)
-
-  /**
     * Lists the groups a user manages, holding at least [[Access.View]] over
     * them, each with their access, direct members, invitees, applicants, member
     * groups, groups invited, the groups it is a member of and, for those they
@@ -194,9 +139,9 @@ final class GroupStore
     */
   def managed(user: Long): IO[List[ManagedGroup]] = db.run:
     for
-      subjects <- subjectsAt(user)
-      levels   <- grants.levelsAt(subjects, Resource.groupKind)
-      groups   <- rowsOf(levels.keys.toSeq)
+      acting <- subjects.subjectsAt(user)
+      levels <- grants.levelsOf(acting, Resource.groupKind)
+      groups <- rowsOf(levels.keys.toSeq)
       ids = groups.map(_.id)
       enrolled <- namedIn(memberPairs, memberGroupPairs, ids)
       invited  <- namedIn(
@@ -282,8 +227,8 @@ final class GroupStore
       joined <- membershipsOf(user).map(_._2).sortBy(_.id).result
       ids = joined.map(_.id)
       enrolled <- namedIn(memberPairs, memberGroupPairs, ids)
-      owners   <- ownersOf(ids)
-      outer    <- climbs(ids)
+      owners   <- grants.ownersOf(ids)
+      outer    <- subjects.climbs(ids)
       named    <- rowsOf(outer.values.flatten.toSeq.distinct).map(
         _.map(row => row.id -> row).toMap,
       )
@@ -297,65 +242,6 @@ final class GroupStore
         ),
       )
       .toList
-
-  /**
-    * Whoever holds `Own` over each group, the system first, then people by
-    * username, then groups by name; groups nobody owns are absent.
-    */
-  private def ownersOf(groups: Seq[Long]): DBIO[Map[Long, List[NamedSubject]]] =
-    managersAt(Resource.groupKind, groups, Access.Own).map(
-      _.view.mapValues(_.map(_.value).distinct).toMap,
-    )
-
-  /**
-    * Whoever holds at least the given access over each of some resources of one
-    * kind, named, the highest access first, then the system, people by username
-    * and groups by name; resources nobody holds are absent. In the caller's
-    * transaction.
-    */
-  private[server] def managersAt
-    (
-      kind: String,
-      ids: Seq[Long],
-      least: Access,
-    )
-    : DBIO[Map[Long, List[Permitted[NamedSubject]]]] =
-    for
-      holding <- grants.grantedAt(kind, ids, least)
-      held = holding.map(_.subject)
-      people <- usernames(held.collect { case Subject.User(id) => id })
-      named  <- namesAt(held.collect { case Subject.Group(id) => id })
-    yield holding
-      .groupMap(_.resource.id)(grant =>
-        Permitted(
-          NamedSubject(
-            grant.subject,
-            grant.subject match
-              case Subject.User(id)  => people.get(id)
-              case Subject.Group(id) => named.get(id)
-              case Subject.System    => None,
-          ),
-          grant.access,
-        ),
-      )
-      .view
-      .mapValues(
-        _.distinct
-          .sortBy(manager =>
-            (-manager.access.ordinal, GroupStore.subjectOrder(manager.value)),
-          ),
-      )
-      .toMap
-
-  private def usernames(users: Seq[Long]): DBIO[Map[Long, String]] = ifAny(
-    users.distinct,
-  )(Map.empty[Long, String]): wanted =>
-    tables
-      .users
-      .filter(_.id inSet wanted)
-      .map(user => (user.id, user.username))
-      .result
-      .map(_.toMap)
 
   /** The direct members of each group, by username; empty groups are absent. */
   private def usersIn
@@ -395,13 +281,9 @@ final class GroupStore
     */
   def invitations(user: Long): IO[List[Invitation]] = db.run:
     for
-      subjects <- subjectsAt(user)
-      editable <- grants.accessibleAt(
-        subjects,
-        Resource.groupKind,
-        Access.Edit,
-      )
-      found <- invitationsTo(
+      acting   <- subjects.subjectsAt(user)
+      editable <- grants.accessibleAt(acting, Resource.groupKind, Access.Edit)
+      found    <- invitationsTo(
         Subject.User(user) +: editable.toSeq.sorted.map(Subject.Group(_)),
       )
     yield found.map(_._2)
@@ -441,7 +323,7 @@ final class GroupStore
           .on(_._1.inviterId === _.id)
           .sortBy(_._1._1.id)
           .result
-        named <- namesOf(rows.flatMap(_._1._1.invitee))
+        named <- subjects.namesOf(rows.flatMap(_._1._1.invitee))
       yield rows
         .toList
         .flatMap { case ((invitation, group), inviter) =>
@@ -456,14 +338,6 @@ final class GroupStore
               ),
             )
         }
-
-  /** The usernames of users and names of groups, where they exist. */
-  private def namesOf(subjects: Seq[Subject]): DBIO[Map[Subject, String]] =
-    for
-      people <- usernames(subjects.collect { case Subject.User(id) => id })
-      groups <- namesAt(subjects.collect { case Subject.Group(id) => id })
-    yield people.map((id, name) => Subject.User(id) -> name) ++
-      groups.map((id, name) => Subject.Group(id) -> name)
 
   /**
     * Lists the groups a user may ask to join: every public group and every
@@ -481,22 +355,18 @@ final class GroupStore
     */
   def joinable(user: Long): IO[List[JoinableGroup]] = db.run:
     for
-      direct   <- directOf(user)
-      nested   <- within(direct)
-      subjects <- subjectsAt(user)
-      managing <- grants.accessibleAt(
-        subjects,
-        Resource.groupKind,
-        Access.Edit,
-      )
-      asked   <- groupsWith(requestPairs, user)
-      invited <- groupsWith(invitationPairs, user)
-      found   <- findable(nested ++ asked).sortBy(_.name).result
+      direct   <- subjects.directOf(user)
+      nested   <- subjects.within(direct)
+      acting   <- subjects.subjectsAt(user)
+      managing <- grants.accessibleAt(acting, Resource.groupKind, Access.Edit)
+      asked    <- groupsWith(requestPairs, user)
+      invited  <- groupsWith(invitationPairs, user)
+      found    <- findable(nested ++ asked).sortBy(_.name).result
       joined  = direct.toSet
       offered = found.filterNot(group =>
         joined(group.id) || invited(group.id) || managing(group.id),
       )
-      owners <- ownersOf(offered.map(_.id))
+      owners <- grants.ownersOf(offered.map(_.id))
       outer  <- groupsIn(memberOfPairs, offered.map(_.id))
       // The groups they joined are within too, as a walk includes its roots.
       seen = nested ++ offered.map(_.id)
@@ -515,122 +385,6 @@ final class GroupStore
     .groups
     .filter(group => group.public || (group.id inSet groups))
 
-  /** The existing groups a user is directly a member of. */
-  private def directOf(user: Long): DBIO[Seq[Long]] = membershipsOf(user)
-    .map(_._2.id)
-    .result
-
-  /**
-    * Lists every group a user effectively belongs to: their memberships plus
-    * every group enclosing those, which they are members of directly or through
-    * other groups. Membership propagates upwards only, so anything addressed to
-    * a group reaches the members of the groups within it, and never the
-    * reverse. Invitations and requests count for nothing.
-    *
-    * @param user
-    *   The identifier of the user.
-    *
-    * @return
-    *   An effect producing the groups' identifiers in ascending order.
-    */
-  def enclosing(user: Long): IO[List[Long]] = db.run(enclosingAt(user))
-
-  private def enclosingAt(user: Long): DBIO[List[Long]] = directOf(user)
-    .flatMap(enclosure)
-    .map(_.toList.sorted)
-
-  /**
-    * The groups with every group enclosing them, which they are members of
-    * directly or through other groups.
-    */
-  private def enclosure(groups: Seq[Long]): DBIO[Set[Long]] =
-    reached(memberOfPairs, groups)
-
-  /**
-    * The groups with every group within them, their member groups and those
-    * groups' own.
-    */
-  private def within(groups: Seq[Long]): DBIO[Set[Long]] =
-    reached(memberGroupPairs, groups)
-
-  /**
-    * The groups with every group the pairs lead to from them, one level per
-    * query, asking for each group once, so that a cycle ends.
-    */
-  private def reached(pairs: Pairs, groups: Seq[Long]): DBIO[Set[Long]] =
-    def walk(frontier: Set[Long], seen: Set[Long]): DBIO[Set[Long]] =
-      pairsIn(pairs, frontier.toSeq).flatMap: found =>
-        val fresh = found.map(_._2).toSet -- seen
-        if fresh.isEmpty then DBIO.successful(seen)
-        else walk(fresh, seen ++ fresh)
-    walk(groups.toSet, groups.toSet)
-
-  /**
-    * Every given group, and each group enclosing one, mapped to the groups it
-    * is directly a member of, climbing one level per query and asking for each
-    * group once.
-    */
-  private def climbs(groups: Seq[Long]): DBIO[Map[Long, Set[Long]]] =
-    def climb
-      (
-        wanted: Set[Long],
-        known: Map[Long, Set[Long]],
-      )
-      : DBIO[Map[Long, Set[Long]]] =
-      ifAny((wanted -- known.keySet).toSeq)(known): asked =>
-        pairsIn(memberOfPairs, asked).flatMap: found =>
-          val outer = found.groupMap(_._1)(_._2)
-          climb(
-            found.map(_._2).toSet,
-            known ++ asked.map(id => id -> outer.getOrElse(id, Seq.empty).toSet),
-          )
-    climb(groups.toSet, Map.empty)
-
-  /**
-    * Lists every member of some groups or of any group within them: the reverse
-    * of [[enclosing]].
-    *
-    * @param groups
-    *   The identifiers of the groups.
-    *
-    * @return
-    *   An effect producing the users' identifiers in ascending order.
-    */
-  def membersWithin(groups: Seq[Long]): IO[List[Long]] =
-    if groups.isEmpty then IO.pure(List.empty)
-    else db.run(membersBeneath(groups))
-
-  /** As [[membersWithin]], in the caller's transaction. */
-  private[server] def membersBeneath(groups: Seq[Long]): DBIO[List[Long]] =
-    ifAny(groups)(List.empty[Long]): some =>
-      for
-        reached <- within(some)
-        members <- memberPairs
-          .filter(_._1 inSet reached)
-          .map(_._2)
-          .distinct
-          .sortBy(identity)
-          .result
-      yield members.toList
-
-  /**
-    * Finds everyone who may address a user: whoever holds at least
-    * [[Access.Edit]] over a group the user belongs to ([[enclosing]]), as
-    * whatever is addressed to a group reaches the groups within it.
-    *
-    * @param user
-    *   The identifier of the user.
-    *
-    * @return
-    *   An effect producing the users' identifiers.
-    */
-  def addressersOf(user: Long): IO[Set[Long]] = db.run:
-    for
-      groups   <- enclosingAt(user)
-      managers <- grants.grantedAt(Resource.groupKind, groups, Access.Edit)
-      users    <- usersOf(managers.map(_.subject).distinct)
-    yield users
-
   /**
     * Names groups, for a host to say whom something was addressed to.
     *
@@ -641,17 +395,8 @@ final class GroupStore
     *   An effect producing the name of each group that still exists, by
     *   identifier.
     */
-  def names(groups: Seq[Long]): IO[Map[Long, String]] = db.run(namesAt(groups))
-
-  private def namesAt(groups: Seq[Long]): DBIO[Map[Long, String]] = ifAny(
-    groups.distinct,
-  )(Map.empty[Long, String]): wanted =>
-    tables
-      .groups
-      .filter(_.id inSet wanted)
-      .map(group => (group.id, group.name))
-      .result
-      .map(_.toMap)
+  def names(groups: Seq[Long]): IO[Map[Long, String]] =
+    db.run(subjects.namesAt(groups))
 
   /**
     * Creates a group, owned by its creator, and a member from the start of each
@@ -725,20 +470,24 @@ final class GroupStore
   def delete(user: Long, id: Long): IO[List[(Resource, Set[Long])]] = db.run(
     (
       for
-        subjects <- subjectsAt(user)
-        guessed  <- doomedAt(subjects, id)
-        locked   <- lockResources(guessed, Set.empty)
-        _        <- tables.lockUser(user)
-        _        <- lockAround(guessed, Set.empty)
-        doomed   <- doomedAt(subjects, id)
-        _        <- refuseUnless(
+        acting  <- subjects.subjectsAt(user)
+        guessed <- doomedAt(acting, id)
+        locked  <- lockResources(guessed, Set.empty)
+        _       <- tables.lockUser(user)
+        _       <- lockAround(guessed, Set.empty)
+        doomed  <- doomedAt(acting, id)
+        _       <- refuseUnless(
           doomed.nonEmpty,
           AuthRefusal.GroupMissing,
         )
         _      <- lockResources(doomed, locked)
-        handed <- handOver(user, doomed)
-        _      <- lift(doomed)
-        _      <- deleteGroups(doomed)
+        handed <- grants.handOver(
+          user,
+          doomed.map(Subject.Group(_)),
+          named,
+        )
+        _ <- lift(doomed)
+        _ <- deleteGroups(doomed)
       yield handed
     ).transactionally,
   )
@@ -890,8 +639,9 @@ final class GroupStore
     *   An action yielding the rows of the two groups that exist.
     */
   private def lockEnclosing(group: Long, member: Long): DBIO[Seq[GroupRow]] =
-    def grow(locked: Set[Long]): DBIO[Unit] =
-      enclosure(Seq(group)).flatMap: outer =>
+    def grow(locked: Set[Long]): DBIO[Unit] = subjects
+      .enclosure(Seq(group))
+      .flatMap: outer =>
         val fresh = ((outer + member) -- locked).toSeq
         if fresh.isEmpty then DBIO.unit
         else lock(fresh).flatMap(_ => grow(locked ++ fresh))
@@ -910,8 +660,9 @@ final class GroupStore
     * Refuses to make a group a member of another it encloses already, or of
     * itself. Callers must hold the groups locked (see [[lockEnclosing]]).
     */
-  private def ensureOutside(group: Long, member: Long): DBIO[Unit] =
-    enclosure(Seq(group)).flatMap(outer =>
+  private def ensureOutside(group: Long, member: Long): DBIO[Unit] = subjects
+    .enclosure(Seq(group))
+    .flatMap(outer =>
       refuseUnless(
         !outer(member),
         AuthRefusal.GroupInsideItself,
@@ -1018,7 +769,7 @@ final class GroupStore
       case _                              => subject
           .resource
           .fold(DBIO.successful(false))(resource =>
-            permissions
+            grants
               .accessAt(user, resource)
               .map(_.exists(_.includes(Access.Edit))),
           )
@@ -1043,7 +794,7 @@ final class GroupStore
             Seq(resource.id),
             Access.Edit,
           )
-          .flatMap(holding => usersOf(holding.map(_.subject).distinct)),
+          .flatMap(holding => subjects.usersOf(holding.map(_.subject).distinct)),
       )
       .map(answerers =>
         invitee match
@@ -1235,12 +986,12 @@ final class GroupStore
       rows <- rowsOf(groups.distinct)
       ids = rows.map(_.id)
       holding    <- grants.grantedAt(Resource.groupKind, ids, Access.View)
-      managers   <- usersOf(holding.map(_.subject).distinct)
-      enclosing  <- enclosure(ids)
+      managers   <- subjects.usersOf(holding.map(_.subject).distinct)
+      enclosing  <- subjects.enclosure(ids)
       enrolled   <- pairsIn(memberPairs, enclosing.toSeq)
       invitees   <- pairsIn(invitationPairs, ids)
       applicants <- pairsIn(requestPairs, ids)
-      beneath    <- membersBeneath(ids)
+      beneath    <- subjects.membersBeneath(ids)
       direct = ids.toSet
     yield GroupStore.Surroundings(
       managers,
@@ -1266,7 +1017,7 @@ final class GroupStore
         ),
       )
     else if resource.kind == Resource.userKind then
-      db.run(permissions.holding(resource))
+      db.run(grants.holding(resource))
         .map(managers => Affected.Accounts(managers ++ formerly + resource.id))
     else IO.pure(Affected.Grants(resource, formerly))
 
@@ -1278,9 +1029,9 @@ final class GroupStore
   private[server] def aroundDoomed(user: Long, group: Long): IO[Seq[Long]] = db
     .run:
       for
-        subjects <- subjectsAt(user)
-        doomed   <- doomedAt(subjects, group)
-        edges    <- edgesAt(doomed)
+        acting <- subjects.subjectsAt(user)
+        doomed <- doomedAt(acting, group)
+        edges  <- edgesAt(doomed)
         // Groups that invited a doomed one lose an invitee.
         inviting <- ifAny(doomed)(Seq.empty[Long])(gone =>
           tables
@@ -1303,7 +1054,7 @@ final class GroupStore
   private[server] def acquaintances(user: Long): IO[Affected] = db
     .run(
       for
-        joined  <- directOf(user)
+        joined  <- subjects.directOf(user)
         invited <- groupsWith(invitationPairs, user)
         asked   <- groupsWith(requestPairs, user)
       yield (joined.toSet ++ invited ++ asked).toSeq,
@@ -1326,7 +1077,7 @@ final class GroupStore
     : IO[Affected] =
     for
       around   <- surroundings(groups)
-      managers <- db.run(permissions.holding(Resource.user(person)))
+      managers <- db.run(grants.holding(Resource.user(person)))
     yield around.membersChanged(person, managers)
 
   /**
@@ -1389,54 +1140,6 @@ final class GroupStore
     )
 
   /**
-    * Grants the user `Own` over every resource still standing that the given
-    * groups, which the caller holds locked with the resources, alone own.
-    */
-  private def handOver
-    (user: Long, doomed: Seq[Long])
-    : DBIO[List[(Resource, Set[Long])]] = grants
-    .ownedSolelyBy(doomed.map(Subject.Group(_)))
-    .flatMap(orphaned =>
-      DBIO
-        .sequence(
-          orphaned
-            .filterNot(GroupStore.among(doomed))
-            .toList
-            .map(resource =>
-              named(resource).flatMap(
-                _.fold(DBIO.successful(Option.empty[(Resource, Set[Long])]))(
-                  _ =>
-                    for
-                      formerly <- permissions.holding(resource)
-                      // Nobody holds a grant over their own account, which is
-                      // theirs alone again.
-                      _ <-
-                        if Permissions.ownAccount(user, resource) then
-                          release(user)
-                        else
-                          grants.grant(Grant(
-                            resource,
-                            Subject.User(user),
-                            Access.Own,
-                          ))
-                    yield Some(resource -> formerly),
-                ),
-              ),
-            ),
-        )
-        .map(_.flatten),
-    )
-
-  /**
-    * Makes an account its user's alone again: every grant over it withdrawn,
-    * and any suspension lifted. Callers must hold the user's row locked.
-    */
-  private[server] def release(user: Long): DBIO[Unit] = DBIO.seq(
-    grants.revokeOver(Resource.user(user)),
-    tables.suspensions.filter(_.userId === user).delete,
-  )
-
-  /**
     * Deletes groups the caller already holds locked, and all that goes with
     * them, having lifted their member groups.
     */
@@ -1469,20 +1172,6 @@ final class GroupStore
       yield ()
 
   /**
-    * Finds the groups a user's account takes with it: those they alone own, and
-    * those that only groups taken with it own, and so on. In the caller's
-    * transaction, which should hold the user's row locked.
-    */
-  private[server] def soleGroupsOf(user: Long): DBIO[Seq[Long]] =
-    def grow(doomed: Set[Long]): DBIO[Set[Long]] = grants
-      .ownedSolelyBy(Subject.User(user) +: doomed.toSeq.map(Subject.Group(_)))
-      .flatMap: owned =>
-        val found = owned.filter(_.kind == Resource.groupKind).map(_.id).toSet
-        if found.subsetOf(doomed) then DBIO.successful(doomed)
-        else grow(doomed ++ found)
-    grow(Set.empty).map(_.toSeq.sorted)
-
-  /**
     * Removes a user from the groups for their account's deletion: the groups it
     * takes with it ([[soleGroupsOf]]), their memberships, invitations and
     * requests, and every invite link they made.
@@ -1507,86 +1196,6 @@ final class GroupStore
       _ <- tables.requests.filter(_.userId === user).delete
       _ <- links.deleteMadeBy(user)
     yield ()
-
-  /**
-    * Lists the subjects a user may address: themselves, the system if they act
-    * for it, the groups they may change, and those groups' accepted members.
-    * Invitees are excluded, as addressing someone gives them something, which
-    * needs a relation they agreed to.
-    *
-    * @param user
-    *   The identifier of the user.
-    *
-    * @return
-    *   An effect producing the subjects, the user first.
-    */
-  def addressable(user: Long): IO[List[Subject]] = db.run:
-    for
-      subjects <- subjectsAt(user)
-      groups   <- grants.accessibleAt(
-        subjects,
-        Resource.groupKind,
-        Access.Edit,
-      )
-      existing <- tables
-        .groups
-        .filter(_.id inSet groups)
-        .sortBy(_.id)
-        .map(_.id)
-        .result
-      members <- memberPairs
-        .filter(_._1 inSet existing)
-        .map(_._2)
-        .distinct
-        .sortBy(identity)
-        .result
-    yield (Subject.User(user) :: subjects.filter(_ == Subject.System)) ++
-      existing.map(Subject.Group(_)) ++
-      members.filterNot(_ == user).map(Subject.User(_))
-
-  /**
-    * Checks whether [[addressable]] would list a subject.
-    *
-    * @param user
-    *   The identifier of the user.
-    *
-    * @param subject
-    *   The subject to address.
-    *
-    * @return
-    *   An effect producing whether the user may address the subject.
-    */
-  def mayAddress(user: Long, subject: Subject): IO[Boolean] =
-    db.run(mayAddressAt(user, subject))
-
-  /** As [[mayAddress]], in the caller's transaction. */
-  private[server] def mayAddressAt
-    (user: Long, subject: Subject)
-    : DBIO[Boolean] = subject match
-    case Subject.User(id) if id == user => DBIO.successful(true)
-    case Subject.User(id)               =>
-      for
-        subjects <- subjectsAt(user)
-        groups   <- grants.accessibleAt(
-          subjects,
-          Resource.groupKind,
-          Access.Edit,
-        )
-        found <- memberPairs
-          .filter(pair => pair._2 === id && (pair._1 inSet groups))
-          .exists
-          .result
-      yield found
-    case Subject.Group(id) => tables
-        .groups
-        .filter(_.id === id)
-        .exists
-        .result
-        .flatMap(found =>
-          if found then levelAt(user, id).map(_.exists(_.includes(Access.Edit)))
-          else DBIO.successful(false),
-        )
-    case Subject.System => actsForSystem(user)
 
   /**
     * Enrols people in a group the user may change, in the caller's transaction,
@@ -1642,8 +1251,9 @@ final class GroupStore
     )(held => ensureLevel(held, user, group, Access.Edit).flatMap(_ => change))
 
   /** The user's access to a group, in the caller's transaction. */
-  private def levelAt(user: Long, group: Long): DBIO[Option[Access]] =
-    subjectsAt(user).flatMap(grants.accessOf(_, Resource.group(group)))
+  private def levelAt(user: Long, group: Long): DBIO[Option[Access]] = subjects
+    .subjectsAt(user)
+    .flatMap(grants.accessOf(_, Resource.group(group)))
 
   private def ensureLevel
     (
@@ -1742,8 +1352,8 @@ final class GroupStore
     if group.public then DBIO.successful(true)
     else
       for
-        direct <- directOf(user)
-        outer  <- enclosure(Seq(group.id))
+        direct <- subjects.directOf(user)
+        outer  <- subjects.enclosure(Seq(group.id))
       yield direct.exists(outer)
 
   /**
@@ -1828,13 +1438,6 @@ object GroupStore:
     Subject.Group(group.id),
     Some(group.name),
   )
-
-  private def subjectOrder(holder: NamedSubject): (Int, String) =
-    val rank = holder.subject match
-      case Subject.System   => 0
-      case Subject.User(_)  => 1
-      case Subject.Group(_) => 2
-    (rank, holder.name.getOrElse(""))
 
   /**
     * Who sees anything of some groups, and what their members belong to through

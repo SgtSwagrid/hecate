@@ -338,7 +338,7 @@ object LinkServiceSuite:
     ))
 
     def accessOf(user: User, resource: Resource = book): IO[Option[Access]] =
-      Permissions(groups, grants).access(user.id, resource)
+      grants.access(user.id, resource)
 
   /** Runs a check over a fresh database, letting guests in by default. */
   private def served

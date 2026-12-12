@@ -42,10 +42,13 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   who manages it (`View` sees who is in it, `Edit` changes that and the group, `Own` deletes and shares
   it), its creator first holding `Own`; there is no owner column, and below the level an action needs a
   group is `GroupMissing`. `Subject.System` is a third subject, stored by its kind (never matched by
-  a name): `GroupStore` takes `operators` (email addresses), and a user whose *confirmed* address is
-  among them acts for it. `GroupStore.subjectsOf` (the user, every enclosing group, and the system)
+  a name): `Subjects` takes `operators` (email addresses), and a user whose *confirmed* address is
+  among them acts for it. `Subjects.subjectsOf` (the user, every enclosing group, and the system)
   is the one place a user's subjects are worked out, and `usersOf` the one place they are expanded
-  back; `Permissions` goes through both. The system's case passes a literal to `Subject`: an enum's
+  back, with every walk over groups. `GrantStore` (given the `Subjects`) holds the grants and resolves
+  every user's access through both, and all grant logic lives there (owners, managers, hand-over,
+  sole ownership, addressing); `GroupStore` takes the `GrantStore`, and the services share it, so
+  that everything agrees on whom a user acts as. The system's case passes a literal to `Subject`: an enum's
   singleton case is made before its companion's strings are set, so `Subject.systemKind` would be
   null there. Groups are joined by invitation (which records who sent it), by a request a manager
   admits (only of a group the asker can see: public, or within one they belong to), or by an
@@ -76,21 +79,21 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   `SharingService` lets a resource's owners, a group's included (by the host's `access` hook, else stored grants), see and change who
   holds it and manage its link, under the same lock: a resource is never left with nobody holding `Own`
   (`SharingService.orphans`, checked inside the locked transaction), no link grants `Own`, and only a subject
-  the owner may address (`GroupStore.mayAddress`) is granted anything; a change to a group's grants is told as
+  the owner may address (`GrantStore.mayAddress`) is granted anything; a change to a group's grants is told as
   `Affected.Groups` (`GroupStore.grantsChanged`), as members see its owners. Deleting a group (`Own`) deletes it alone:
   each member group becomes a member of every group the deleted one was a member of (`lift`, over `GroupStore.bridged`,
   which account deletion's several groups share), and the deleter is granted `Own` over whatever the deleted group alone
-  owned (`GroupStore.handOver`), so that rule holds there too. `GroupStore` takes the host's `resources` hook for it and extends it with groups as `GroupStore.named`, which the
+  owned (`GrantStore.handOver`), so that rule holds there too. `GroupStore` takes the host's `resources` hook for it and extends it with groups as `GroupStore.named`, which the
   host passes to `LinkService` and `SharingService`. `GroupStore.delete` locks in the order sharing and account deletion
   do: the groups' resources (found unlocked first, and any found since once the groups are locked), the deleter's row,
   then the doomed group with every group it is a member of or holds (`lockAround`, grown until stable); sole ownership is
   read again under them, and a resource the hook no longer finds passes to nobody. An account takes the groups it alone
-  owns, and those only such groups own (`GroupStore.soleGroupsOf`); a group someone else owns too survives.
+  owns, and those only such groups own (`GrantStore.soleGroupsOf`); a group someone else owns too survives.
   An account is a resource too (`Resource.user`, kind `Resource.userKind`, reserved): grants over it decide
   who *manages* it (`AccountService`, `AccountApi` at `/api/accounts`: `View` sees it, `Edit` renames it, sets
   its password, suspends it and answers its invitations, `Own` deletes and releases it and shares it through
   `SharingService`, served grants-only for kind `user`, which refuses invite links to accounts). Its own
-  user's powers come from being signed in, never from a grant: `Permissions` gives nobody access over their
+  user's powers come from being signed in, never from a grant: `GrantStore` gives nobody access over their
   own account (`ownAccount`, also leaving them out of `levels`, `accessible` and `holders`), `SharingService`
   refuses a grant to a user over their own account, and the service refuses acting on oneself, all as
   `ManagingSelf`. A group is never granted anything over an account, nor owns one at creation
@@ -170,14 +173,14 @@ change is committed, so that a host with a socket can tell them to read again. A
 (or to its link) concerns its managers, its members (who see one another) and that person; a change to the group itself concerns everyone who saw
 anything of it before or after (`GroupStore.surroundings`, asked before and after), and `Audience.Everyone`
 when it was or is public; a followed link, a share or a changed link of a resource is `Affected.Grants`, whose audience the host knows,
-with `formerly`, everyone the grants reached before, read under the resource's lock (`Permissions.holding`) and only
+with `formerly`, everyone the grants reached before, read under the resource's lock (`GrantStore.holding`) and only
 when the change lowers or withdraws someone's access (`SharingService.takes`), else empty;
 signing out, a new password or codes and recovery are `Affected.Account`; deleting an account concerns
 everyone. The reports saying what happened are `Affected.Invited`, beside an invitation's `Affected.Groups`,
 for a host notifying the invitee (`GroupStore.invite` answers an `Offer` naming the invitation it made, if any),
 and `Affected.PasswordSet`, a password a manager set, for telling its user who did it. A change to accounts
 as their managers see them is `Affected.Accounts` (managers before and after, and the accounts' users),
-and a change to who is in a group also concerns whoever manages the person's account (`GroupStore.membersChanged`). A failure to work out an audience is reported, never failing the request. `Permissions.holders` is
+and a change to who is in a group also concerns whoever manages the person's account (`GroupStore.membersChanged`). A failure to work out an audience is reported, never failing the request. `GrantStore.holders` is
 the reverse of `access`: everyone a grant over a resource reaches. `AuthState.refresh` reads the account again
 without disturbing a user still signed in (`recheck` re-sets the user, which clears codes being shown).
 `/api/auth/me` answers an empty body when nobody is signed in (how `jsonBody[Option[_]]` sends `None`), which

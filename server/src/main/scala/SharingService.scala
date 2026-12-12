@@ -13,7 +13,7 @@ import slick.dbio.DBIO
   * A service that lets a resource's owners see and change who holds it, and
   * manage its invite link. A resource is never left with nobody holding
   * [[Access.Own]], no link grants [[Access.Own]], and only a subject the owner
-  * may address ([[GroupStore.mayAddress]]) is granted anything. Nobody is
+  * may address ([[GrantStore.mayAddress]]) is granted anything. Nobody is
   * granted anything over their own account ([[Resource.user]]), and an account
   * has no invite link, as following one would let anyone manage it: making one
   * is refused as if the account were missing. Every change locks the resource's
@@ -38,7 +38,7 @@ import slick.dbio.DBIO
   *
   * @param access
   *   The host's resolution of a user's access to a resource, or `None` for
-  *   stored grants alone ([[Permissions.access]]).
+  *   stored grants alone ([[GrantStore.access]]).
   *
   * @param report
   *   The handler of failures whose detail must not reach the client.
@@ -60,10 +60,8 @@ final class SharingService
 
   private val failures = Failures(report)
 
-  private val permissions = Permissions(groups, grants)
-
   private val accessOf: (User, Resource) => IO[Option[Access]] = access
-    .getOrElse((user, resource) => permissions.access(user.id, resource))
+    .getOrElse((user, resource) => grants.access(user.id, resource))
 
   /**
     * Lists the grants over a resource the user owns.
@@ -118,7 +116,7 @@ final class SharingService
         case _                => false),
     )(AuthRefusal.SubjectMissing),
   )(owning(user, resource)(
-    groups
+    grants
       .mayAddress(user.id, subject)
       .flatMap(addressable =>
         if addressable then change(resource, subject, Some(level))
@@ -278,7 +276,7 @@ final class SharingService
       )
       formerly <-
         if SharingService.takes(held, subject, level) then
-          permissions.holding(resource)
+          grants.holding(resource)
         else DBIO.successful(Set.empty[Long])
       _ <- level.fold(grants.revoke(resource, subject))(granted =>
         grants.grant(Grant(resource, subject, granted)),

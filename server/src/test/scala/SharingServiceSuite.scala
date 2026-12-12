@@ -343,7 +343,12 @@ object SharingServiceSuite:
       Ref
         .of[IO, List[Affected]](List.empty)
         .flatMap: told =>
-          val groups = GroupStore(TestDb.tables, db, resources = named)
+          val groups = GroupStore(
+            TestDb.tables,
+            db,
+            GrantStore(TestDb.tables, db),
+            resources = named,
+          )
           val grants = GrantStore(TestDb.tables, db)
           check(World(
             db,

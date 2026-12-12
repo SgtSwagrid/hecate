@@ -47,7 +47,7 @@ final class AccountStore
     * Deletes an account and everything that belongs to it.
     *
     * Fails with an [[AuthProblem]], deleting nothing, while the user together
-    * with the groups their account takes ([[GroupStore.soleGroupsOf]]) are the
+    * with the groups their account takes ([[GrantStore.soleGroupsOf]]) are the
     * only owners of a resource other than those groups (see
     * [[GrantStore.ownedSolelyBy]]). A group someone else owns too survives. The
     * user's row is locked first, as [[GrantStore.grant]] locks it too, so a
@@ -107,7 +107,7 @@ final class AccountStore
 
   private def deleted(user: Long): DBIO[Unit] =
     for
-      doomed <- groups.soleGroupsOf(user)
+      doomed <- grants.soleGroupsOf(user)
       _      <- cascade(Seq(Subject.User(user)))
       _ <- refuseOrphans(Subject.User(user) +: doomed.map(Subject.Group(_)))
       _ <- forget(user, doomed)

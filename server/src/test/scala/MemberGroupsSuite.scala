@@ -76,15 +76,15 @@ class MemberGroupsSuite extends CatsEffectSuite:
           research.id,
           Invitee.Group(crew.id),
         )
-        before   <- groups.enclosing(player.id)
+        before   <- groups.grants.subjects.enclosing(player.id)
         theirs   <- groups.invitations(captain.id)
         others   <- groups.invitations(stranger.id)
         waiting  <- groups.managed(lead.id)
         sent     <- invitationFor(groups, captain, crew.id)
         stolen   <- refusal(groups.accept(stranger.id, sent.id))
         _        <- groups.accept(captain.id, sent.id)
-        after    <- groups.enclosing(player.id)
-        within   <- groups.membersWithin(Seq(research.id))
+        after    <- groups.grants.subjects.enclosing(player.id)
+        within   <- groups.grants.subjects.membersWithin(Seq(research.id))
         leads    <- groups.managed(lead.id)
         captains <- groups.managed(captain.id)
         left     <- groups.invitations(captain.id)
@@ -153,7 +153,7 @@ class MemberGroupsSuite extends CatsEffectSuite:
           club.id,
           Invitee.Group(choir.id),
         )
-        joined <- groups.enclosing(member.id)
+        joined <- groups.grants.subjects.enclosing(member.id)
         shown  <- groups.memberships(member.id)
         views  <- groups.managed(owner.id)
       yield
@@ -198,10 +198,10 @@ class MemberGroupsSuite extends CatsEffectSuite:
         )
         _        <- enrol(groups, owner, team.id, member)
         _        <- enrol(groups, owner, club.id, fellow)
-        reached  <- groups.enclosing(member.id)
+        reached  <- groups.grants.subjects.enclosing(member.id)
         shown    <- groups.memberships(member.id)
-        players  <- groups.membersWithin(Seq(club.id))
-        staff    <- groups.membersWithin(Seq(company.id))
+        players  <- groups.grants.subjects.membersWithin(Seq(club.id))
+        staff    <- groups.grants.subjects.membersWithin(Seq(company.id))
         offered  <- groups.joinable(fellow.id)
         managing <- groups.managed(owner.id)
       yield
@@ -427,7 +427,7 @@ class MemberGroupsSuite extends CatsEffectSuite:
         _       <- enrol(groups, owner, desk.id, member)
         _       <- groups.delete(owner.id, dept.id)
         views   <- groups.managed(owner.id)
-        reached <- groups.enclosing(member.id)
+        reached <- groups.grants.subjects.enclosing(member.id)
       yield
         assertEquals(
           views.map(view =>
@@ -464,7 +464,7 @@ class MemberGroupsSuite extends CatsEffectSuite:
           Subject.Group(club.id),
           Access.View,
         )
-        holders <- Permissions(groups, grants).holders(Resource("book", 1))
+        holders <- grants.holders(Resource("book", 1))
       yield assert(
         holders.contains(member.id),
         "the grant missed a member",

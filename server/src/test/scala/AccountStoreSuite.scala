@@ -179,7 +179,12 @@ object AccountStoreSuite:
     .use: db =>
       val users  = UserStore(TestDb.tables, db)
       val grants = GrantStore(TestDb.tables, db)
-      val groups = GroupStore(TestDb.tables, db, cascade(grants))
+      val groups = GroupStore(
+        TestDb.tables,
+        db,
+        GrantStore(TestDb.tables, db),
+        cascade(grants),
+      )
       check(
         users,
         groups,

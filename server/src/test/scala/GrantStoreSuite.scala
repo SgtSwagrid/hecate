@@ -38,13 +38,13 @@ class GrantStoreSuite extends CatsEffectSuite:
             "admin",
           ),
         )
-        highest   <- grants.access(reach(1, 10), document)
-        personal  <- grants.access(reach(1), document)
-        member    <- grants.access(reach(2, 10), document)
-        outside   <- grants.access(reach(2, 11), document)
-        namesake  <- grants.access(reach(10), document)
-        ungranted <- grants.access(reach(1, 10), otherDocument)
-        unread    <- grants.access(reach(1), unreadable)
+        highest   <- db.run(grants.accessOf(reach(1, 10), document))
+        personal  <- db.run(grants.accessOf(reach(1), document))
+        member    <- db.run(grants.accessOf(reach(2, 10), document))
+        outside   <- db.run(grants.accessOf(reach(2, 11), document))
+        namesake  <- db.run(grants.accessOf(reach(10), document))
+        ungranted <- db.run(grants.accessOf(reach(1, 10), otherDocument))
+        unread    <- db.run(grants.accessOf(reach(1), unreadable))
         over      <- grants.over(unreadable)
       yield
         assertEquals(highest, Some(Access.Own))
@@ -63,11 +63,11 @@ class GrantStoreSuite extends CatsEffectSuite:
         _      <- grant(grants, db)(document, Subject.User(1), Access.Own)
         _      <- grant(grants, db)(document, Subject.User(1), Access.View)
         _      <- grant(grants, db)(document, Subject.User(2), Access.Edit)
-        access <- grants.access(reach(1), document)
+        access <- db.run(grants.accessOf(reach(1), document))
         all    <- grants.over(document)
         _      <- db.run(grants.revoke(document, Subject.User(1)))
-        gone   <- grants.access(reach(1), document)
-        kept   <- grants.access(reach(2), document)
+        gone   <- db.run(grants.accessOf(reach(1), document))
+        kept   <- db.run(grants.accessOf(reach(2), document))
       yield
         assertEquals(access, Some(Access.View))
         assertEquals(
@@ -176,11 +176,13 @@ class GrantStoreSuite extends CatsEffectSuite:
           Subject.User(1),
           Access.Own,
         )
-        held   <- grants.levels(reach(1, 10), "document")
-        owns   <- grants.accessible(reach(1, 10), "document", Access.Own)
-        edits  <- grants.accessible(reach(1, 10), "document", Access.Edit)
-        views  <- grants.accessible(reach(1), "document", Access.View)
-        others <- grants.accessible(reach(2), "document", Access.View)
+        held <- db.run(grants.levelsOf(reach(1, 10), "document"))
+        owns <-
+          db.run(grants.accessibleAt(reach(1, 10), "document", Access.Own))
+        edits <-
+          db.run(grants.accessibleAt(reach(1, 10), "document", Access.Edit))
+        views  <- db.run(grants.accessibleAt(reach(1), "document", Access.View))
+        others <- db.run(grants.accessibleAt(reach(2), "document", Access.View))
       yield
         assertEquals(
           held,
@@ -197,10 +199,9 @@ class GrantStoreSuite extends CatsEffectSuite:
     TestDb
       .open("grants-within")
       .use: db =>
-        val groups      = GroupStore(TestDb.tables, db)
-        val users       = UserStore(TestDb.tables, db)
-        val grants      = GrantStore(TestDb.tables, db)
-        val permissions = Permissions(groups, grants)
+        val groups = GroupStore(TestDb.tables, db)
+        val users  = UserStore(TestDb.tables, db)
+        val grants = GrantStore(TestDb.tables, db)
         for
           owner <- register(users, "manager")
           inner <- register(users, "inner")
@@ -222,8 +223,8 @@ class GrantStoreSuite extends CatsEffectSuite:
             Subject.Group(team.id),
             Access.Edit,
           )
-          down <- permissions.access(inner.id, document)
-          up   <- permissions.access(outer.id, otherDocument)
+          down <- grants.access(inner.id, document)
+          up   <- grants.access(outer.id, otherDocument)
         yield
           assertEquals(down, Some(Access.View))
           assertEquals(up, None)
@@ -232,10 +233,9 @@ class GrantStoreSuite extends CatsEffectSuite:
     TestDb
       .open("grants-invited")
       .use: db =>
-        val groups      = GroupStore(TestDb.tables, db)
-        val users       = UserStore(TestDb.tables, db)
-        val grants      = GrantStore(TestDb.tables, db)
-        val permissions = Permissions(groups, grants)
+        val groups = GroupStore(TestDb.tables, db)
+        val users  = UserStore(TestDb.tables, db)
+        val grants = GrantStore(TestDb.tables, db)
         for
           owner    <- register(users, "manager")
           employee <- register(users, "employee")
@@ -250,10 +250,10 @@ class GrantStoreSuite extends CatsEffectSuite:
             team.id,
             Invitee.User(employee.username),
           )
-          pending  <- permissions.access(employee.id, document)
+          pending  <- grants.access(employee.id, document)
           invited  <- groups.invitations(employee.id)
           _        <- groups.decline(employee.id, invited.head.id)
-          declined <- permissions.access(employee.id, document)
+          declined <- grants.access(employee.id, document)
           _        <- groups.invite(
             owner.id,
             team.id,
@@ -261,7 +261,7 @@ class GrantStoreSuite extends CatsEffectSuite:
           )
           again    <- groups.invitations(employee.id)
           _        <- groups.accept(employee.id, again.head.id)
-          accepted <- permissions.access(employee.id, document)
+          accepted <- grants.access(employee.id, document)
         yield
           assertEquals(pending, None)
           assertEquals(declined, None)
