@@ -19,15 +19,21 @@ import sttp.tapir.server.ServerEndpoint
   *
   * @param auth
   *   The endpoints that resolve sessions to callers and word refusals.
+  *
+  * @param segment
+  *   The path segment the kind's sharing is served beneath, if not the one
+  *   [[com.alecdorrington.hecate.api.Protocol.sharingSegment]] names.
   */
 final class SharingEndpoints
   (
     sharing: SharingService,
     kind: ResourceKind[?],
     auth: AuthEndpoints,
+    segment: Option[String] = None,
   ):
 
-  private val endpoints = SharingApi.of(kind)
+  private val endpoints =
+    segment.fold(SharingApi.of(kind))(SharingApi.of(kind, _))
 
   /** The server endpoint for [[SharingApi.Endpoints.list]]. */
   lazy val list: ServerEndpoint[Any, IO] =

@@ -30,6 +30,10 @@ import scala.concurrent.ExecutionContext.Implicits.global
   * @param linked
   *   Whether the resource has an invite link among these endpoints. A group's
   *   is kept with the group instead.
+  *
+  * @param segment
+  *   The path segment the kind's sharing is served beneath, if not the one
+  *   [[Protocol.sharingSegment]] names.
   */
 final class SharingState
   (
@@ -38,7 +42,10 @@ final class SharingState
     id: Long,
     reloads: EventStream[Unit] = EventStream.empty,
     linked: Boolean = true,
+    segment: Option[String] = None,
   ):
+
+  private val beneath = segment.getOrElse(Protocol.sharingSegment(kind))
 
   private val regrants = new EventBus[Unit]
 
@@ -139,11 +146,9 @@ final class SharingState
       failures.emit(outcome.left.toOption)
       reread.emit(())
 
-  private def base: String =
-    s"/api/${ Protocol.sharingSegment(kind) }/$id/grants"
+  private def base: String = s"/api/$beneath/$id/grants"
 
-  private def linkBase: String =
-    s"/api/${ Protocol.sharingSegment(kind) }/$id/invite-link"
+  private def linkBase: String = s"/api/$beneath/$id/invite-link"
 
 object SharingState:
 

@@ -691,7 +691,8 @@ so that two owners giving up ownership at once cannot each see the other still o
 deleting a group passes whatever it alone owned to whoever deleted it, as its highest owning
 role. Serve it once per kind of resource, beneath `/api/{kind}/{id}` by the kind's name (groups
 and accounts beneath `/api/groups/{id}` and `/api/accounts/{id}`, beside their other endpoints;
-`SharingApi.of(kind)` describes the endpoints), and serve a group's grants alone, as its link is
+`SharingApi.of(kind)` describes the endpoints; for a path of your own, such as `documents`, give
+the segment to `SharingApi.of(kind, segment)`, `SharingEndpoints` and `SharingState` alike), and serve a group's grants alone, as its link is
 `GroupApi`'s:
 
 ```scala

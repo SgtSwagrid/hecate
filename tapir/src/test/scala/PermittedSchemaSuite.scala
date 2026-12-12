@@ -82,3 +82,7 @@ class PermittedSchemaSuite extends FunSuite:
       "/api/accounts/{id}/grants",
     )
     assertEquals(Protocol.sharingSegment(memos), "memo")
+    assertEquals(
+      SharingApi.of(memos, "memos").list.showPathTemplate(),
+      "/api/memos/{id}/grants",
+    )
