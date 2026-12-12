@@ -4,8 +4,8 @@ package server
 import Fixtures.{cheap, enrol}
 import cats.effect.{IO, Ref}
 import com.alecdorrington.hecate.model.{
-  Access, GroupDetails, GroupRename, Invitee, InviteStatus, LinkTarget,
-  PasswordChange, Resource, Subject, User,
+  Action, GroupDetails, GroupRename, Invitee, InviteStatus, LinkTarget,
+  PasswordChange, Resource, Role, Subject, User,
 }
 import munit.CatsEffectSuite
 import slick.dbio.DBIO
@@ -77,7 +77,7 @@ class AffectedSuite extends CatsEffectSuite:
               .links
               .ensure(
                 owner.id,
-                LinkTarget.Sharing(book, Access.View),
+                LinkTarget.Sharing(book, Role.Viewer),
               ),
           )
         _       <- world.linking.follow(joiner, shared)
@@ -304,7 +304,7 @@ object AffectedSuite:
       told: Ref[IO, List[Affected]],
     ):
 
-    val groups = GroupStore(TestDb.tables, db)
+    val groups = TestDb.groupStore(db)
     val links  = LinkStore(TestDb.tables)
 
     /** Drains what has been reported, oldest first. */
@@ -322,7 +322,7 @@ object AffectedSuite:
       for
         told <- Ref.of[IO, List[Affected]](Nil)
         tell   = (affected: Affected) => told.update(affected :: _)
-        groups = GroupStore(TestDb.tables, db)
+        groups = TestDb.groupStore(db)
         _ <- check(World(
           db,
           AuthService(

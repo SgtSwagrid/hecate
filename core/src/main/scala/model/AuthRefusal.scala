@@ -126,24 +126,28 @@ enum AuthRefusal:
   case ResourceMissing(kind: String)
 
   /**
-    * Someone who may see a resource but does not own it asked to see or change
-    * who holds it.
+    * Someone asked to see who holds a resource without sharing any of it, or to
+    * grant or withdraw a role they may not share (see [[ResourceKind]]).
     *
     * @param kind
     *   The kind of the resource, as the host names it.
     */
-  case NotOwner(kind: String)
+  case MayNotShare(kind: String)
 
   /**
-    * A change would leave a resource with nobody holding [[Access.Own]].
+    * A change would leave a resource with no owner: nobody holding
+    * [[Action.ShareAll]] of every action its kind names.
     *
     * @param kind
     *   The kind of the resource, as the host names it.
     */
   case LastOwner(kind: String)
 
-  /** An invite link was to grant [[Access.Own]], which only naming someone may. */
-  case OwnershipByLink
+  /**
+    * An invite link was to grant a role that shares anything, which only naming
+    * someone may.
+    */
+  case SharingByLink
 
   /**
     * A grant named a user or group that does not exist or that the caller may

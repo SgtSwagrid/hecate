@@ -6,7 +6,7 @@ import TestDb.tables.profile.api.*
 import cats.effect.IO
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
-  Access, GroupDetails, Invitee, Resource, Subject,
+  Action, GroupDetails, Invitee, Resource, Role, Subject,
 }
 import munit.CatsEffectSuite
 
@@ -33,28 +33,28 @@ class AccountStoreSuite extends CatsEffectSuite:
         _ <- grant(grants, db)(
           document,
           Subject.User(alice.id),
-          Access.Own,
+          Role.Owner,
         )
         _ <- grant(grants, db)(
           document,
           Subject.Group(hers.id),
-          Access.View,
+          Role.Viewer,
         )
         _ <- grant(grants, db)(
           document,
           Subject.User(bob.id),
-          Access.Own,
+          Role.Owner,
         )
         // Something nobody owns, which the account may only edit.
         _ <- grant(grants, db)(
           unowned,
           Subject.User(alice.id),
-          Access.Edit,
+          Role.Editor,
         )
         _ <- grant(grants, db)(
           unowned,
           Subject.User(bob.id),
-          Access.View,
+          Role.Viewer,
         )
         _        <- accounts.delete(alice.id)
         gone     <- users.find(alice.id)
@@ -101,7 +101,7 @@ class AccountStoreSuite extends CatsEffectSuite:
         _     <- grant(grants, db)(
           document,
           Subject.User(alice.id),
-          Access.Own,
+          Role.Owner,
         )
         refused <- accounts.delete(alice.id).attempt
         still   <- users.find(alice.id)
@@ -136,7 +136,7 @@ class AccountStoreSuite extends CatsEffectSuite:
       for
         alice <- register(users, "alice")
         _     <- List(draft, report).traverse(
-          grant(grants, db)(_, Subject.User(alice.id), Access.Own),
+          grant(grants, db)(_, Subject.User(alice.id), Role.Owner),
         )
         refused <- accounts.delete(alice.id).attempt
         kept    <- grants.over(draft)
@@ -178,11 +178,11 @@ object AccountStoreSuite:
     .open(s"accounts-$name")
     .use: db =>
       val users  = UserStore(TestDb.tables, db)
-      val grants = GrantStore(TestDb.tables, db)
+      val grants = TestDb.grantStore(db)
       val groups = GroupStore(
         TestDb.tables,
         db,
-        GrantStore(TestDb.tables, db),
+        TestDb.grantStore(db),
         cascade(grants),
       )
       check(

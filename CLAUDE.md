@@ -14,8 +14,8 @@ Keep it concise and actionable.
 This is Hecate, a Scala 3 library for user accounts, sign-in sessions, user groups that may be members of one another, and permissions,
 for full stack websites built on Slick, Cats Effect and Laminar, and optionally Tapir. It is still a prototype.
 
-- `core` (`com.alecdorrington.hecate`, JVM + JS) - the model (`User`, `Caller`, `Group`, `Subject`, `Access`,
-  `Grant`, `Resource`, `Permitted`, `Gated`, `AuthRefusal`), the wording of what the library says (`i18n/Wording`)
+- `core` (`com.alecdorrington.hecate`, JVM + JS) - the model (`User`, `Caller`, `Group`, `Subject`, `Action`,
+  `Role`, `ResourceKind`, `Grant`, `Resource`, `Permitted`, `Gated`, `AuthRefusal`), the wording of what the library says (`i18n/Wording`)
   and `api/Protocol`, what every server and client agree on whatever serves the requests: the cookies' names, and
   the bounds on the text a request carries.
 - `server` (`com.alecdorrington.hecate.server`) - password hashing, persistence and the services (`AuthService`,
@@ -39,9 +39,21 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   `Username.key` of the name, written by the table's own projection from `UserRow.username`, so every
   lookup by name filters on the key, never on `username`, and an update of the name updates both.
   A group is a resource (`Resource.group`, kind `Resource.groupKind`, reserved): grants over it decide
-  who manages it (`View` sees who is in it, `Edit` changes that and the group, `Own` deletes and shares
-  it), its creator first holding `Own`; there is no owner column, and below the level an action needs a
-  group is `GroupMissing`. `Subject.System` is a third subject, stored by its kind (never matched by
+  who manages it (`ResourceKind.Group`: `view` sees who is in it, `edit` changes that and the group,
+  `delete` deletes it), its creator first its `owner`; there is no owner column, and to anyone who may
+  not take the action asked a group is `GroupMissing`.
+  Grants are `(resource, subject, role)`. A `Role` is a name shared across kinds; each `ResourceKind`
+  (declared in code, registered with `GrantStore` at construction, which `require`s them sound) says
+  which roles it accepts and which `Action`s each means. Checks are `GrantStore.may(user, resource,
+  action)`/`actions`; nothing compares roles. Sharing is an action family: `Action.Share(a)` grants `a`,
+  `Share(Share(a))` grants that, `ShareAll(a)` is every depth (`Action.coveredBy`). A role may be granted
+  by whoever shares each of its actions (`ResourceKind.mayGrant`), withdrawn or replaced only by whoever
+  could have granted it, and an owner is a role sharing every named action at every depth
+  (`ResourceKind.owns`). An unaccepted role or unregistered kind confers nothing (`acceptedRow` in SQL,
+  `GrantStore.unaccepted` for the host's startup check), and role names `view`/`edit`/`own` are refused,
+  as `AuthTables.renameRoles` rewrites those former levels. Filters by action run in SQL as
+  `role inSet kind.rolesWith(action)`, which is sound because `coveredBy` checks one held action at a
+  time, so no union of roles covers what none covers alone. `Subject.System` is a third subject, stored by its kind (never matched by
   a name): `Subjects` takes `operators` (email addresses), and a user whose *confirmed* address is
   among them acts for it. `Subjects.subjectsOf` (the user, every enclosing group, and the system)
   is the one place a user's subjects are worked out, and `usersOf` the one place they are expanded
@@ -75,14 +87,14 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   `Offer` with its `InviteStatus`; `LinkStore`/`LinkService` keep one link
   per group or resource, each a random `InviteCode` (six hexadecimal digits, any case, always one of 0-9; a stored code
   no longer valid counts as no link, and `ensure` replaces it), and a link
-  to a resource grants its level through `GrantStore.raise`, under the row lock the host's `resources` hook takes.
-  `SharingService` lets a resource's owners, a group's included (by the host's `access` hook, else stored grants), see and change who
-  holds it and manage its link, under the same lock: a resource is never left with nobody holding `Own`
-  (`SharingService.orphans`, checked inside the locked transaction), no link grants `Own`, and only a subject
-  the owner may address (`GrantStore.mayAddress`) is granted anything; a change to a group's grants is told as
-  `Affected.Groups` (`GroupStore.grantsChanged`), as members see its owners. Deleting a group (`Own`) deletes it alone:
+  to a resource grants its role through `GrantStore.raise` (which keeps what already covers it), under the row lock the host's `resources` hook takes.
+  `SharingService` lets whoever shares any of a resource's actions, a group's included (by the host's `access` hook, else stored grants), see and change who
+  holds it and manage its link, under the same lock: a resource is never left without an owner
+  (`SharingService.orphans`, checked inside the locked transaction), no link grants a role that shares (`SharingByLink`), and only a subject
+  the sharer may address (`GrantStore.mayAddress`) is granted anything; a change to a group's grants is told as
+  `Affected.Groups` (`GroupStore.grantsChanged`), as members see its owners. Deleting a group (`delete`) deletes it alone:
   each member group becomes a member of every group the deleted one was a member of (`lift`, over `GroupStore.bridged`,
-  which account deletion's several groups share), and the deleter is granted `Own` over whatever the deleted group alone
+  which account deletion's several groups share), and the deleter is granted the highest owning role over whatever the deleted group alone
   owned (`GrantStore.handOver`), so that rule holds there too. `GroupStore` takes the host's `resources` hook for it and extends it with groups as `GroupStore.named`, which the
   host passes to `LinkService` and `SharingService`. `GroupStore.delete` locks in the order sharing and account deletion
   do: the groups' resources (found unlocked first, and any found since once the groups are locked), the deleter's row,
@@ -90,11 +102,11 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   read again under them, and a resource the hook no longer finds passes to nobody. An account takes the groups it alone
   owns, and those only such groups own (`GrantStore.soleGroupsOf`); a group someone else owns too survives.
   An account is a resource too (`Resource.user`, kind `Resource.userKind`, reserved): grants over it decide
-  who *manages* it (`AccountService`, `AccountApi` at `/api/accounts`: `View` sees it, `Edit` renames it, sets
-  its password, suspends it and answers its invitations, `Own` deletes and releases it and shares it through
+  who *manages* it (`AccountService`, `AccountApi` at `/api/accounts`: `view` sees it, `edit` renames it, sets
+  its password, suspends it and answers its invitations, `delete` deletes and releases it, and an `owner` shares it through
   `SharingService`, served grants-only for kind `user`, which refuses invite links to accounts). Its own
   user's powers come from being signed in, never from a grant: `GrantStore` gives nobody access over their
-  own account (`ownAccount`, also leaving them out of `levels`, `accessible` and `holders`), `SharingService`
+  own account (`ownAccount`, also leaving them out of `actionsOver`, `accessible` and `holders`), `SharingService`
   refuses a grant to a user over their own account, and the service refuses acting on oneself, all as
   `ManagingSelf`. A group is never granted anything over an account, nor owns one at creation
   (`SubjectMissing`), as each member would manage it. While managed, `AccountStore.deleteOwn` refuses the
@@ -174,7 +186,7 @@ change is committed, so that a host with a socket can tell them to read again. A
 anything of it before or after (`GroupStore.surroundings`, asked before and after), and `Audience.Everyone`
 when it was or is public; a followed link, a share or a changed link of a resource is `Affected.Grants`, whose audience the host knows,
 with `formerly`, everyone the grants reached before, read under the resource's lock (`GrantStore.holding`) and only
-when the change lowers or withdraws someone's access (`SharingService.takes`), else empty;
+when the change takes an action from someone (`SharingService.takes`), else empty;
 signing out, a new password or codes and recovery are `Affected.Account`; deleting an account concerns
 everyone. The reports saying what happened are `Affected.Invited`, beside an invitation's `Affected.Groups`,
 for a host notifying the invitee (`GroupStore.invite` answers an `Offer` naming the invitation it made, if any),

@@ -18,7 +18,7 @@ class JoiningSuite extends CatsEffectSuite:
     .open(s"joining-$name")
     .use(db =>
       check(
-        GroupStore(TestDb.tables, db),
+        TestDb.groupStore(db),
         UserStore(TestDb.tables, db),
         db,
       ),

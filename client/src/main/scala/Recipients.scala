@@ -2,7 +2,7 @@ package com.alecdorrington.hecate
 package client
 
 import com.alecdorrington.hecate.model.{
-  Access, ManagedGroup, NamedSubject, Subject,
+  Action, ManagedGroup, NamedSubject, Subject,
 }
 import com.raquo.laminar.api.L.*
 
@@ -25,7 +25,7 @@ final class Recipients(auth: AuthState, managed: GroupsState):
     */
   val groups: Signal[List[(ManagedGroup, Int)]] = managed
     .forest
-    .map(_.flatMap(_.outline()).filter(_._1.access.includes(Access.Edit)))
+    .map(_.flatMap(_.outline()).filter(_._1.actions(Action.Edit)))
 
   /**
     * The people the user may address: themselves first, then the accepted

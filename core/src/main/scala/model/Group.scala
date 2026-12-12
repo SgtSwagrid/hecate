@@ -8,7 +8,7 @@ import io.circe.syntax.*
   * A named group of users. A group may itself be a member of other groups, to
   * any depth, and its members then belong to those through it. Who manages it
   * is decided by grants over it as a resource ([[Resource.group]]), its creator
-  * first holding [[Access.Own]].
+  * first its owner ([[Role.Owner]]).
   *
   * @param id
   *   The identifier of the group, assigned by the store.
@@ -68,16 +68,16 @@ final case class NamedSubject(subject: Subject, name: Option[String])
   derives Codec.AsObject
 
 /**
-  * A group as someone who manages it sees it: anyone holding at least
-  * [[Access.View]] over it.
+  * A group as someone who manages it sees it: anyone who may take
+  * [[Action.View]] over it.
   *
   * @param group
   *   The group.
   *
-  * @param access
-  *   The access the reader holds over the group: [[Access.View]] to see who is
-  *   in it, [[Access.Edit]] to change that and the group itself, and
-  *   [[Access.Own]] to delete it and choose who manages it.
+  * @param actions
+  *   The actions the reader may take over the group: [[Action.View]] to see who
+  *   is in it, [[Action.Edit]] to change that and the group itself,
+  *   [[Action.Delete]] to delete it, and sharing to choose who manages it.
   *
   * @param members
   *   The users and groups directly in the group: users by username, then groups
@@ -102,7 +102,7 @@ final case class NamedSubject(subject: Subject, name: Option[String])
 final case class ManagedGroup
   (
     group: Group,
-    access: Access,
+    actions: Set[Action],
     members: List[NamedSubject],
     invitees: List[NamedSubject] = List.empty,
     applicants: List[User] = List.empty,
@@ -118,7 +118,7 @@ final case class ManagedGroup
   *   The group.
   *
   * @param owners
-  *   Whoever holds [[Access.Own]] over the group.
+  *   Whoever owns the group.
   *
   * @param members
   *   The users and groups directly in the group, the reader among them: users
@@ -175,7 +175,7 @@ final case class Invitation
   *   The group.
   *
   * @param owners
-  *   Whoever holds [[Access.Own]] over the group.
+  *   Whoever owns the group.
   *
   * @param requested
   *   Whether the user has already asked to join.

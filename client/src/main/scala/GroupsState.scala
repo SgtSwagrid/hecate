@@ -3,7 +3,7 @@ package client
 
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  Access, GroupDetails, GroupRename, Invitation, Invitee, InviteResult,
+  Action, GroupDetails, GroupRename, Invitation, Invitee, InviteResult,
   JoinableGroup, ManagedGroup, Membership, NamedSubject, Subject, User,
 }
 import com.raquo.laminar.api.L.*
@@ -84,9 +84,8 @@ final class GroupsState
     listed[JoinableGroup]("/api/groups/joinable")
 
   /** The number of requests to join the signed-in user's groups. */
-  val requestCount: Signal[Int] = managed.map(
-    _.filter(_.access.includes(Access.Edit)).map(_.applicants.size).sum,
-  )
+  val requestCount: Signal[Int] =
+    managed.map(_.filter(_.actions(Action.Edit)).map(_.applicants.size).sum)
 
   /** The reason the last command was refused, if any. */
   val error: Signal[Option[String]] = errorVar.signal

@@ -8,7 +8,7 @@ import TestDb.tables.profile.api.*
 import cats.effect.IO
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
-  Access, Gated, GroupDetails, Invitee, NamedSubject, Resource, Subject,
+  Action, Gated, GroupDetails, Invitee, NamedSubject, Resource, Role, Subject,
 }
 import munit.CatsEffectSuite
 
@@ -108,7 +108,7 @@ class GroupStoreSuite extends CatsEffectSuite:
         val groups    = GroupStore(
           TestDb.tables,
           db,
-          GrantStore(TestDb.tables, db),
+          TestDb.grantStore(db),
           subjects =>
             val ids = subjects.collect { case Subject.Group(id) => id }
             // The groups must still exist while the cascade runs.
@@ -123,7 +123,7 @@ class GroupStoreSuite extends CatsEffectSuite:
                 surviving = present,
         )
         val users    = UserStore(TestDb.tables, db)
-        val grants   = GrantStore(TestDb.tables, db)
+        val grants   = TestDb.grantStore(db)
         val document = Resource("document", 1)
         for
           owner    <- register(users, "manager")
@@ -150,12 +150,12 @@ class GroupStoreSuite extends CatsEffectSuite:
           _ <- grant(grants, db)(
             document,
             Subject.Group(dept.id),
-            Access.View,
+            Role.Viewer,
           )
           _ <- grant(grants, db)(
             document,
             Subject.Group(keep.id),
-            Access.View,
+            Role.Viewer,
           )
           _       <- groups.delete(owner.id, dept.id)
           all     <- groups.managed(owner.id)
@@ -449,7 +449,7 @@ class GroupStoreSuite extends CatsEffectSuite:
     TestDb
       .open("groups-orphan")
       .use: db =>
-        val groups = GroupStore(TestDb.tables, db)
+        val groups = TestDb.groupStore(db)
         val users  = UserStore(TestDb.tables, db)
         for
           owner    <- register(users, "manager")

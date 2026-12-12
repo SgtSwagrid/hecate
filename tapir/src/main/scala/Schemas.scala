@@ -5,14 +5,14 @@ import com.alecdorrington.hecate.api.Protocol.{
   maxEmailLength, maxGuestNameLength, maxNameLength, maxPasswordLength,
 }
 import com.alecdorrington.hecate.model.{
-  Access, AccountCreation, AuthRules, CreatedAccount, Credentials, EmailChange,
+  AccountCreation, Action, AuthRules, CreatedAccount, Credentials, EmailChange,
   EmailConfirmation, EmailStatus, Gated, Grant, Group, GroupDetails,
   GroupRename, Guest, Invitation, Invitee, InviteLink, InviteResult,
   InviteStatus, JoinableGroup, LinkPreview, LinkTarget, ManagedAccount,
   ManagedGroup, Membership, NamedSubject, NewAccount, Password, PasswordChange,
   PasswordReplacement, PasswordReset, PasswordResetRequest, PasswordSet,
-  Permitted, Recovery, RecoveryCodes, Resource, Subject, User, UsernameChange,
-  Welcome,
+  Permitted, Recovery, RecoveryCodes, Resource, Role, Subject, User,
+  UsernameChange, Welcome,
 }
 import sttp.tapir.{FieldName, Schema, SchemaType, Validator}
 
@@ -86,12 +86,17 @@ object Schemas:
       status => Some(status.code),
     ))
 
-  given Schema[Access] = Schema
-    .string
-    .validate(Validator.enumeration(
-      Access.values.toList,
-      level => Some(level.code),
-    ))
+  /** The schema of a role as its codec sends it: its name. */
+  given Schema[Role] = Schema
+    .string[Role]
+    .description("The name of a role, such as `viewer`, `editor` or `owner`.")
+
+  /** The schema of an action as its codec sends it: its code. */
+  given Schema[Action] = Schema
+    .string[Action]
+    .description(
+      "The code of an action, such as `view`, `share(view)` or `share*(view)`.",
+    )
 
   given Schema[Resource]   = Schema.derived
   given Schema[InviteLink] = Schema.derived

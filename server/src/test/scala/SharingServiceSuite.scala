@@ -4,7 +4,8 @@ package server
 import Fixtures.{cheap, enrol, grant}
 import cats.effect.{IO, Ref}
 import com.alecdorrington.hecate.model.{
-  Access, AuthRefusal, Group, GroupDetails, InviteCode, Resource, Subject, User,
+  Action, AuthRefusal, Grant, Group, GroupDetails, InviteCode, Resource, Role,
+  Subject, User,
 }
 import munit.CatsEffectSuite
 import slick.dbio.DBIO
@@ -25,21 +26,21 @@ class SharingServiceSuite extends CatsEffectSuite:
         reader  <- world.signUp("reader")
         club    <- world.groups.create(owner.id, GroupDetails("Book club"))
         _       <- enrol(world.groups, owner, club.id, reader)
-        _       <- world.service.grant(owner, book, reader.person, Access.View)
-        _       <- world.service.grant(owner, book, reader.person, Access.Edit)
+        _       <- world.service.grant(owner, book, reader.person, Role.Viewer)
+        _       <- world.service.grant(owner, book, reader.person, Role.Editor)
         raised  <- world.reported
         shared  <- world.service.list(owner, book)
-        _       <- world.service.grant(owner, book, reader.person, Access.View)
+        _       <- world.service.grant(owner, book, reader.person, Role.Viewer)
         lowered <- world.reported
         _       <- world.service.revoke(owner, book, reader.person)
         after   <- world.service.list(owner, book)
         told    <- world.reported
       yield
         assertEquals(
-          shared.map(_.map(grant => grant.subject -> grant.access).toSet),
+          shared.map(_.map(grant => grant.subject -> grant.role).toSet),
           Right(Set(
-            owner.person  -> Access.Own,
-            reader.person -> Access.Edit,
+            owner.person  -> Role.Owner,
+            reader.person -> Role.Editor,
           )),
         )
         assertEquals(
@@ -69,15 +70,15 @@ class SharingServiceSuite extends CatsEffectSuite:
         owner    <- world.owner
         reader   <- world.signUp("reader")
         stranger <- world.signUp("stranger")
-        _ <- grant(world.grants, world.db)(book, reader.person, Access.Edit)
+        _ <- grant(world.grants, world.db)(book, reader.person, Role.Editor)
         edited <- world.service.list(reader, book)
         unseen <- world.service.list(stranger, book)
-        taken  <- world.service.grant(reader, book, reader.person, Access.Own)
+        taken  <- world.service.grant(reader, book, reader.person, Role.Owner)
         held   <- world.service.list(owner, book)
       yield
         assertEquals(
           edited,
-          Left(AuthRefusal.NotOwner("book")),
+          Left(AuthRefusal.MayNotShare("book")),
         )
         assertEquals(
           unseen,
@@ -85,18 +86,18 @@ class SharingServiceSuite extends CatsEffectSuite:
         )
         assertEquals(
           taken,
-          Left(AuthRefusal.NotOwner("book")),
+          Left(AuthRefusal.MayNotShare("book")),
         )
         assertEquals(held.map(_.size), Right(2))
 
   test("a host's own access decides who may see a resource"):
-    served(access = Some((user, _) => IO.pure(Some(Access.View)))): world =>
+    served(access = Some((user, _) => IO.pure(Set(Action.View)))): world =>
       for
         stranger <- world.signUp("stranger")
         seen     <- world.service.list(stranger, book)
       yield assertEquals(
         seen,
-        Left(AuthRefusal.NotOwner("book")),
+        Left(AuthRefusal.MayNotShare("book")),
       )
 
   test("a resource is never left without an owner"):
@@ -107,8 +108,8 @@ class SharingServiceSuite extends CatsEffectSuite:
         club    <- world.groups.create(owner.id, GroupDetails("Book club"))
         _       <- enrol(world.groups, owner, club.id, partner)
         leaving <- world.service.revoke(owner, book, owner.person)
-        lowered <- world.service.grant(owner, book, owner.person, Access.Edit)
-        _       <- world.service.grant(owner, book, partner.person, Access.Own)
+        lowered <- world.service.grant(owner, book, owner.person, Role.Editor)
+        _       <- world.service.grant(owner, book, partner.person, Role.Owner)
         handed  <- world.service.revoke(owner, book, owner.person)
         held    <- world.service.list(partner, book)
       yield
@@ -137,7 +138,7 @@ class SharingServiceSuite extends CatsEffectSuite:
             owner,
             book,
             stranger.person,
-            Access.View,
+            Role.Viewer,
           )
         foreign <- world
           .service
@@ -145,7 +146,7 @@ class SharingServiceSuite extends CatsEffectSuite:
             owner,
             book,
             Subject.Group(404),
-            Access.View,
+            Role.Viewer,
           )
         held <- world.service.list(owner, book)
       yield
@@ -163,21 +164,18 @@ class SharingServiceSuite extends CatsEffectSuite:
     served(): world =>
       for
         owner <- world.owner
-        _     <- grant(world.grants, world.db)(lost, owner.person, Access.Own)
-        made  <- world.service.setLink(owner, lost, Access.View)
+        _     <- grant(world.grants, world.db)(lost, owner.person, Role.Owner)
+        made  <- world.service.setLink(owner, lost, Role.Viewer)
         shownLost <- world.service.link(owner, lost)
-        first     <- world.service.setLink(owner, book, Access.View)
-        edited    <- world.service.setLink(owner, book, Access.Edit)
-        owning    <- world.service.setLink(owner, book, Access.Own)
+        first     <- world.service.setLink(owner, book, Role.Viewer)
+        edited    <- world.service.setLink(owner, book, Role.Editor)
+        owning    <- world.service.setLink(owner, book, Role.Owner)
         renewed   <- world.service.relink(owner, book)
         shown     <- world.service.link(owner, book)
         _         <- world.service.unlink(owner, book)
         gone      <- world.service.link(owner, book)
       yield
-        assertEquals(
-          first.map(_.access),
-          Right(Access.View),
-        )
+        assertEquals(first.map(_.role), Right(Role.Viewer))
         assertEquals(
           first.toOption.flatMap(link => InviteCode.parse(link.code)),
           first.toOption.map(_.code),
@@ -185,11 +183,11 @@ class SharingServiceSuite extends CatsEffectSuite:
         assertEquals(edited.map(_.code), first.map(_.code))
         assertEquals(
           owning,
-          Left(AuthRefusal.OwnershipByLink),
+          Left(AuthRefusal.SharingByLink),
         )
         assertEquals(
-          renewed.map(_.access),
-          Right(Access.Edit),
+          renewed.map(_.role),
+          Right(Role.Editor),
         )
         assertNotEquals(renewed.map(_.code), first.map(_.code))
         assertEquals(shown, renewed.map(Some(_)))
@@ -208,7 +206,7 @@ class SharingServiceSuite extends CatsEffectSuite:
         reader <- world.signUp("reader")
         club   <- world.groups.create(owner.id, GroupDetails("Book club"))
         _      <- enrol(world.groups, owner, club.id, reader)
-        _      <- world.service.grant(owner, book, club.subject, Access.Own)
+        _      <- world.service.grant(owner, book, club.subject, Role.Owner)
         _      <- world.service.revoke(owner, book, owner.person)
         _      <- world.reported
         gone   <- world.groupService.delete(owner, club.id)
@@ -217,8 +215,8 @@ class SharingServiceSuite extends CatsEffectSuite:
       yield
         assertEquals(gone, Right(()))
         assertEquals(
-          held.map(_.map(grant => grant.subject -> grant.access)),
-          Right(List(owner.person -> Access.Own)),
+          held.map(_.map(grant => grant.subject -> grant.role)),
+          Right(List(owner.person -> Role.Owner)),
         )
         assert(
           told.contains(Affected.Grants(book, Set(reader.id))),
@@ -236,8 +234,8 @@ class SharingServiceSuite extends CatsEffectSuite:
             owner.id,
             GroupDetails("Panel", List(club.id)),
           )
-        _    <- world.service.grant(owner, book, club.subject, Access.Own)
-        _    <- world.service.grant(owner, book, panel.subject, Access.Own)
+        _    <- world.service.grant(owner, book, club.subject, Role.Owner)
+        _    <- world.service.grant(owner, book, panel.subject, Role.Owner)
         _    <- world.service.revoke(owner, book, owner.person)
         _    <- world.groups.delete(owner.id, panel.id)
         kept <- world.service.list(owner, book)
@@ -249,8 +247,8 @@ class SharingServiceSuite extends CatsEffectSuite:
           Left(AuthRefusal.ResourceMissing("book")),
         )
         assertEquals(
-          held.map(_.map(grant => grant.subject -> grant.access)),
-          Right(List(owner.person -> Access.Own)),
+          held.map(_.map(grant => grant.subject -> grant.role)),
+          Right(List(owner.person -> Role.Owner)),
         )
 
   test("a deleted group's resources pass to nobody while another owns them"):
@@ -260,11 +258,11 @@ class SharingServiceSuite extends CatsEffectSuite:
         partner <- world.signUp("partner")
         club    <- world.groups.create(owner.id, GroupDetails("Book club"))
         _       <- enrol(world.groups, owner, club.id, partner)
-        _       <- world.service.grant(owner, book, club.subject, Access.Own)
-        _       <- world.service.grant(owner, book, partner.person, Access.Own)
+        _       <- world.service.grant(owner, book, club.subject, Role.Owner)
+        _       <- world.service.grant(owner, book, partner.person, Role.Owner)
         _       <- world.service.revoke(owner, book, owner.person)
         // A resource that no longer exists passes to nobody either.
-        _      <- grant(world.grants, world.db)(lost, club.subject, Access.Own)
+        _      <- grant(world.grants, world.db)(lost, club.subject, Role.Owner)
         handed <- world.groups.delete(owner.id, club.id)
         held   <- world.service.list(partner, book)
         gone   <- world.grants.over(lost)
@@ -276,6 +274,202 @@ class SharingServiceSuite extends CatsEffectSuite:
         )
         assertEquals(gone, List.empty)
 
+  test(
+    "a role is granted, replaced or withdrawn only by who shares its actions",
+  ):
+    served(): world =>
+      import world.service
+      for
+        owner  <- world.signUp("owner")
+        _      <- grant(world.grants, world.db)(essay, owner.person, Role.Owner)
+        sharer <- world.signUp("sharer")
+        curator <- world.signUp("curator")
+        reader  <- world.signUp("reader")
+        club    <- world.groups.create(owner.id, GroupDetails("Essayists"))
+        _       <- enrol(world.groups, owner, club.id, sharer)
+        _       <- enrol(world.groups, owner, club.id, curator)
+        _       <- enrol(world.groups, owner, club.id, reader)
+        // Those who change the club may address its members.
+        _ <- grant(world.grants, world.db)(
+          Resource.group(club.id),
+          sharer.person,
+          Role.Editor,
+        )
+        _ <- grant(world.grants, world.db)(
+          Resource.group(club.id),
+          curator.person,
+          Role.Editor,
+        )
+        // Granted by the owner, the sharer and curator may share in part.
+        _ <- service.grant(
+          owner,
+          essay,
+          sharer.person,
+          TestDb.sharer,
+        )
+        _ <- service.grant(
+          owner,
+          essay,
+          curator.person,
+          TestDb.curator,
+        )
+        // The sharer passes on seeing, and nothing more, nor their own role.
+        seen <- service.grant(
+          sharer,
+          essay,
+          reader.person,
+          Role.Viewer,
+        )
+        edits <- service.grant(
+          sharer,
+          essay,
+          reader.person,
+          Role.Editor,
+        )
+        passedOn <- service.grant(
+          sharer,
+          essay,
+          reader.person,
+          TestDb.sharer,
+        )
+        // The curator raises the reader to an editor, which the sharer could
+        // not have granted, so may neither withdraw nor lower it.
+        raised <- service.grant(
+          curator,
+          essay,
+          reader.person,
+          Role.Editor,
+        )
+        withdrawn <- service.revoke(sharer, essay, reader.person)
+        lowered   <- service.grant(
+          sharer,
+          essay,
+          reader.person,
+          Role.Viewer,
+        )
+        // Nor may the curator touch the owner's grant, nor grant ownership.
+        unowned <- service.revoke(curator, essay, owner.person)
+        owning  <- service.grant(
+          curator,
+          essay,
+          reader.person,
+          Role.Owner,
+        )
+        // A role the kind does not accept cannot be granted at all.
+        unknown <- service.grant(
+          owner,
+          essay,
+          reader.person,
+          Role("admin"),
+        )
+        // Whoever takes no action they may share sees no grants.
+        unseen <- service.list(reader, essay)
+        held   <- service.list(sharer, essay)
+      yield
+        assertEquals(seen, Right(()))
+        assertEquals(
+          edits,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(
+          passedOn,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(raised, Right(()))
+        assertEquals(
+          withdrawn,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(
+          lowered,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(
+          unowned,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(
+          owning,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(
+          unknown,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(
+          unseen,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(
+          held.map(_.map(grant => grant.subject -> grant.role).toSet),
+          Right(Set(
+            owner.person   -> Role.Owner,
+            sharer.person  -> TestDb.sharer,
+            curator.person -> TestDb.curator,
+            reader.person  -> Role.Editor,
+          )),
+        )
+
+  test("a link grants a role its maker could grant, which lets nobody share"):
+    served(): world =>
+      import world.service
+      for
+        owner  <- world.signUp("owner")
+        _      <- grant(world.grants, world.db)(essay, owner.person, Role.Owner)
+        sharer <- world.signUp("sharer")
+        _ <- grant(world.grants, world.db)(essay, sharer.person, TestDb.sharer)
+        sharing <- service.setLink(owner, essay, TestDb.sharer)
+        editing <- service.setLink(sharer, essay, Role.Editor)
+        viewing <- service.setLink(sharer, essay, Role.Viewer)
+        raised  <- service.setLink(owner, essay, Role.Editor)
+        // The sharer could not have made the editor's link, so leaves it be.
+        renewed  <- service.relink(sharer, essay)
+        ended    <- service.unlink(sharer, essay)
+        lowered  <- service.setLink(sharer, essay, Role.Viewer)
+        unlinked <- service.unlink(owner, essay)
+      yield
+        assertEquals(
+          sharing,
+          Left(AuthRefusal.SharingByLink),
+        )
+        assertEquals(
+          editing,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(
+          viewing.map(_.role),
+          Right(Role.Viewer),
+        )
+        assertEquals(raised.map(_.role), Right(Role.Editor))
+        assertEquals(
+          renewed,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(
+          ended,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(
+          lowered,
+          Left(AuthRefusal.MayNotShare("essay")),
+        )
+        assertEquals(unlinked, Right(()))
+
+  test("a resource of a kind the grants do not register is missing"):
+    served(): world =>
+      val unknown = Resource("planet", 1)
+      for
+        owner <- world.signUp("owner")
+        made <- IO(world.grants.grant(Grant(unknown, owner.person, Role.Owner)))
+        stored <- world.db.run(made).attempt
+        seen   <- world.service.list(owner, unknown)
+      yield
+        assert(stored.isLeft, stored)
+        assertEquals(
+          seen,
+          Left(AuthRefusal.ResourceMissing("planet")),
+        )
+
 object SharingServiceSuite:
 
   /** The resource the tests share, a book. */
@@ -284,8 +478,11 @@ object SharingServiceSuite:
   /** A book that has been deleted, though a grant over it remains. */
   private val lost = Resource("book", 2)
 
-  /** The names of the host's resources: the one book that still exists. */
-  private val names = Map(book -> "Dune")
+  /** An essay, whose roles share without owning (see [[TestDb.essays]]). */
+  private val essay = Resource("essay", 1)
+
+  /** The names of the host's resources that still exist. */
+  private val names = Map(book -> "Dune", essay -> "On roles")
 
   /** The host's lookup of a resource's name, which would lock its row. */
   private val named: Resource => DBIO[Option[String]] =
@@ -314,7 +511,7 @@ object SharingServiceSuite:
       told: Ref[IO, List[Affected]],
     ):
 
-    val grants = GrantStore(TestDb.tables, db)
+    val grants = TestDb.grantStore(db)
 
     /** The group service, telling whom its changes concern as the service does. */
     val groupService = GroupService(
@@ -327,7 +524,7 @@ object SharingServiceSuite:
 
     /** Registers the owner of [[book]]. */
     def owner: IO[User] = signUp("owner").flatTap(owner =>
-      grant(grants, db)(book, owner.person, Access.Own),
+      grant(grants, db)(book, owner.person, Role.Owner),
     )
 
     /** Everything reported as affected since last asked, oldest first. */
@@ -335,7 +532,7 @@ object SharingServiceSuite:
 
   /** Runs a check against the service over a fresh database. */
   private def served
-    (access: Option[(User, Resource) => IO[Option[Access]]] = None)
+    (access: Option[(User, Resource) => IO[Set[Action]]] = None)
     (check: World => IO[Unit])
     : IO[Unit] = TestDb
     .open(s"sharing-${ java.util.UUID.randomUUID }")
@@ -346,10 +543,10 @@ object SharingServiceSuite:
           val groups = GroupStore(
             TestDb.tables,
             db,
-            GrantStore(TestDb.tables, db),
+            TestDb.grantStore(db),
             resources = named,
           )
-          val grants = GrantStore(TestDb.tables, db)
+          val grants = TestDb.grantStore(db)
           check(World(
             db,
             groups,

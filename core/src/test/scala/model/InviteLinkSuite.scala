@@ -48,16 +48,16 @@ class InviteLinkSuite extends FunSuite:
       ),
     )
     assertEquals(
-      (LinkTarget.Sharing(Resource("book", 3), Access.Edit): LinkTarget).asJson,
+      (LinkTarget.Sharing(Resource("book", 3), Role.Editor): LinkTarget).asJson,
       Json.obj(
         "kind"     -> "resource".asJson,
         "resource" -> Resource("book", 3).asJson,
-        "access"   -> "edit".asJson,
+        "role"     -> "editor".asJson,
       ),
     )
     List[LinkTarget](
       LinkTarget.Joining(7),
-      LinkTarget.Sharing(Resource("book", 3), Access.View),
+      LinkTarget.Sharing(Resource("book", 3), Role.Viewer),
     ).foreach(target =>
       assertEquals(
         decode[LinkTarget](target.asJson.noSpaces),

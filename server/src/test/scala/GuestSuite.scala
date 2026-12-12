@@ -219,8 +219,8 @@ object GuestSuite:
     .open("guests")
     .use: db =>
       val users    = UserStore(TestDb.tables, db)
-      val groups   = GroupStore(TestDb.tables, db)
-      val grants   = GrantStore(TestDb.tables, db)
+      val groups   = TestDb.groupStore(db)
+      val grants   = TestDb.grantStore(db)
       val accounts = AccountStore(
         TestDb.tables,
         db,

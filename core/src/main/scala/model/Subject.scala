@@ -5,9 +5,9 @@ import io.circe.{Codec, Decoder, Encoder, JsonObject}
 import io.circe.syntax.*
 
 /**
-  * A user, a group or the system, any of which access may be granted to. Access
+  * A user, a group or the system, any of which a role may be granted to. A role
   * granted to a group reaches the members of it and of every group within it,
-  * never of the groups enclosing it; access granted to the system reaches every
+  * never of the groups enclosing it; one granted to the system reaches every
   * user the host names as acting for it. Stored and sent as its [[kind]] and
   * [[id]].
   *

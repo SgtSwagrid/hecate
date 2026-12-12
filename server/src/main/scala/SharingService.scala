@@ -5,20 +5,26 @@ import cats.effect.IO
 import cats.effect.std.Console
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
-  Access, AuthRefusal, Grant, InviteLink, LinkTarget, Resource, Subject, User,
+  Action, AuthRefusal, Grant, InviteLink, LinkTarget, Resource, ResourceKind,
+  Role, Subject, User,
 }
 import slick.dbio.DBIO
 
 /**
-  * A service that lets a resource's owners see and change who holds it, and
-  * manage its invite link. A resource is never left with nobody holding
-  * [[Access.Own]], no link grants [[Access.Own]], and only a subject the owner
-  * may address ([[GrantStore.mayAddress]]) is granted anything. Nobody is
-  * granted anything over their own account ([[Resource.user]]), and an account
-  * has no invite link, as following one would let anyone manage it: making one
-  * is refused as if the account were missing. Every change locks the resource's
+  * A service that lets those who may share a resource see and change who holds
+  * it, and manage its invite link. Whoever may share any of its actions
+  * ([[Action.Share]]) sees its grants and link; they may grant a role whose
+  * every action they may share ([[ResourceKind.mayGrant]]), and withdraw or
+  * replace a grant only of a role they could have granted, and the same goes
+  * for the role its link grants. A resource is never left without an owner
+  * ([[ResourceKind.owns]]), no link lets anyone share, and only a subject the
+  * sharer may address ([[GrantStore.mayAddress]]) is granted anything. A
+  * resource of a kind the grants do not register is missing. Nobody is granted
+  * anything over their own account ([[Resource.user]]), and an account has no
+  * invite link, as following one would let anyone manage it: making one is
+  * refused as if the account were missing. Every change locks the resource's
   * row first, through `resources`, so that two owners giving up ownership at
-  * once cannot each see the other still holding it.
+  * once cannot each see the other still owning it.
   *
   * @param links
   *   The store of invite links.
@@ -35,8 +41,8 @@ import slick.dbio.DBIO
   *   ends, yielding `None` for a missing resource, as for [[LinkService]].
   *
   * @param access
-  *   The host's resolution of a user's access to a resource, or `None` for
-  *   stored grants alone ([[GrantStore.access]]).
+  *   The host's resolution of the actions a user may take over a resource, or
+  *   `None` for stored grants alone ([[GrantStore.actions]]).
   *
   * @param report
   *   The handler of failures whose detail must not reach the client.
@@ -50,7 +56,7 @@ final class SharingService
     groups: GroupStore,
     db: Transactor,
     resources: Resource => DBIO[Option[String]],
-    access: Option[(User, Resource) => IO[Option[Access]]] = None,
+    access: Option[(User, Resource) => IO[Set[Action]]] = None,
     report: Throwable => IO[Unit] = error => Console[IO].printStackTrace(error),
     affected: Affected => IO[Unit] = _ => IO.unit,
   ):
@@ -61,11 +67,11 @@ final class SharingService
 
   private val failures = Failures(report)
 
-  private val accessOf: (User, Resource) => IO[Option[Access]] = access
-    .getOrElse((user, resource) => grants.access(user.id, resource))
+  private val actionsOf: (User, Resource) => IO[Set[Action]] =
+    access.getOrElse((user, resource) => grants.actions(user.id, resource))
 
   /**
-    * Lists the grants over a resource the user owns.
+    * Lists the grants over a resource the user may share.
     *
     * @param user
     *   The signed-in user.
@@ -77,11 +83,11 @@ final class SharingService
     *   An answer with the grants, or a refusal.
     */
   def list(user: User, resource: Resource): Answer[List[Grant]] =
-    owning(user, resource)(grants.over(resource))
+    sharing(user, resource)((_, _) => grants.over(resource))
 
   /**
-    * Grants a subject exactly the given access over a resource the user owns,
-    * replacing whatever they held.
+    * Grants a subject exactly the given role over a resource the user may
+    * share, replacing whatever they held.
     *
     * @param user
     *   The signed-in user.
@@ -90,10 +96,10 @@ final class SharingService
     *   The resource.
     *
     * @param subject
-    *   The user or group to grant access to.
+    *   The user or group to grant the role to.
     *
-    * @param level
-    *   The access to grant.
+    * @param role
+    *   The role to grant.
     *
     * @return
     *   An answer with nothing, or a refusal.
@@ -103,7 +109,7 @@ final class SharingService
       user: User,
       resource: Resource,
       subject: Subject,
-      level: Access,
+      role: Role,
     )
     : Answer[Unit] = checked(
     Option.when(
@@ -116,19 +122,23 @@ final class SharingService
         case Subject.Group(_) => true
         case _                => false),
     )(AuthRefusal.SubjectMissing),
-  )(owning(user, resource)(
-    grants
-      .mayAddress(user.id, subject)
-      .flatMap(addressable =>
-        if addressable then change(resource, subject, Some(level))
-        else IO.raiseError(AuthProblem(AuthRefusal.SubjectMissing)),
-      ),
+  )(sharing(user, resource)((kind, held) =>
+    refused(
+      !kind.mayGrant(held, role),
+      AuthRefusal.MayNotShare(kind.name),
+    ) >>
+      grants
+        .mayAddress(user.id, subject)
+        .flatMap(addressable =>
+          if addressable then change(kind, held, resource, subject, Some(role))
+          else IO.raiseError(AuthProblem(AuthRefusal.SubjectMissing)),
+        ),
   ))
 
   /**
-    * Withdraws a subject's access over a resource the user owns. It asks
-    * nothing of the subject, so that an owner may remove whoever followed the
-    * invite link.
+    * Withdraws a subject's grant over a resource the user may share, of a role
+    * they could have granted. It asks nothing of the subject, so that a sharer
+    * may remove whoever followed the invite link.
     *
     * @param user
     *   The signed-in user.
@@ -137,7 +147,7 @@ final class SharingService
     *   The resource.
     *
     * @param subject
-    *   The user or group to withdraw access from.
+    *   The user or group to withdraw the grant from.
     *
     * @return
     *   An answer with nothing, or a refusal.
@@ -148,10 +158,12 @@ final class SharingService
       resource: Resource,
       subject: Subject,
     )
-    : Answer[Unit] = owning(user, resource)(change(resource, subject, None))
+    : Answer[Unit] = sharing(user, resource)((kind, held) =>
+    change(kind, held, resource, subject, None),
+  )
 
   /**
-    * Reads the invite link of a resource the user owns.
+    * Reads the invite link of a resource the user may share.
     *
     * @param user
     *   The signed-in user.
@@ -163,11 +175,12 @@ final class SharingService
     *   An answer with the link, if any, or a refusal.
     */
   def link(user: User, resource: Resource): Answer[Option[InviteLink]] =
-    owning(user, resource)(db.run(links.over(resource)))
+    sharing(user, resource)((_, _) => db.run(links.over(resource)))
 
   /**
-    * Gives a resource the user owns an invite link granting the given access,
-    * or makes its link grant it.
+    * Gives a resource the user may share an invite link granting the given
+    * role, or makes its link grant it, if they could grant both that role and
+    * any its link granted before.
     *
     * @param user
     *   The signed-in user.
@@ -175,33 +188,35 @@ final class SharingService
     * @param resource
     *   The resource.
     *
-    * @param level
-    *   The access the link grants, never [[Access.Own]].
+    * @param role
+    *   The role the link grants, which must let nobody share.
     *
     * @return
     *   An answer with the link, or a refusal.
     */
-  def setLink
-    (
-      user: User,
-      resource: Resource,
-      level: Access,
-    )
-    : Answer[InviteLink] = checked(
-    SharingService.unlinkable(resource),
-    Option.when(level == Access.Own)(AuthRefusal.OwnershipByLink),
-  )(owning(user, resource)(relinking(resource)(
-    links
-      .ensure(
-        user.id,
-        LinkTarget.Sharing(resource, level),
-      )
-      .map(InviteLink(_, level)),
-  )))
+  def setLink(user: User, resource: Resource, role: Role): Answer[InviteLink] =
+    checked(SharingService.unlinkable(resource))(sharing(user, resource)(
+      (kind, held) =>
+        refused(
+          SharingService.lets(kind, role),
+          AuthRefusal.SharingByLink,
+        ) >> refused(
+          !kind.mayGrant(held, role),
+          AuthRefusal.MayNotShare(kind.name),
+        ) >> relinking(kind, held, resource)(_ =>
+          links
+            .ensure(
+              user.id,
+              LinkTarget.Sharing(resource, role),
+            )
+            .map(InviteLink(_, role)),
+        ),
+    ))
 
   /**
-    * Replaces the invite link of a resource the user owns with a new code,
-    * ending the old, and granting the same access, or `View` if it had none.
+    * Replaces the invite link of a resource the user may share with a new code,
+    * ending the old, and granting the same role, or [[Role.Viewer]] if it had
+    * none, if they could grant that role.
     *
     * @param user
     *   The signed-in user.
@@ -214,22 +229,25 @@ final class SharingService
     */
   def relink(user: User, resource: Resource): Answer[InviteLink] = checked(
     SharingService.unlinkable(resource),
-  )(owning(user, resource)(relinking(resource)(
-    links
-      .over(resource)
-      .map(_.fold(Access.View)(_.access))
-      .flatMap(level =>
-        links
-          .renew(
-            user.id,
-            LinkTarget.Sharing(resource, level),
-          )
-          .map(InviteLink(_, level)),
-      ),
-  )))
+  )(sharing(user, resource)((kind, held) =>
+    relinking(kind, held, resource)(before =>
+      val role = before.getOrElse(Role.Viewer)
+      (if kind.mayGrant(held, role) then DBIO.unit
+       else DBIO.failed(AuthProblem(AuthRefusal.MayNotShare(kind.name))))
+        .andThen(
+          links
+            .renew(
+              user.id,
+              LinkTarget.Sharing(resource, role),
+            )
+            .map(InviteLink(_, role)),
+        ),
+    ),
+  ))
 
   /**
-    * Turns off the invite link of a resource the user owns.
+    * Turns off the invite link of a resource the user may share, if they could
+    * grant the role it grants.
     *
     * @param user
     *   The signed-in user.
@@ -241,53 +259,92 @@ final class SharingService
     *   An answer with nothing, or a refusal.
     */
   def unlink(user: User, resource: Resource): Answer[Unit] =
-    owning(user, resource)(relinking(resource)(
-      links.delete(LinkTarget.Sharing(resource, Access.View)),
-    ))
-
-  /** Runs an action if the user owns the resource, else refuses it. */
-  private def owning[X]
-    (user: User, resource: Resource)
-    (action: => IO[X])
-    : Answer[X] = failures.attemptRefusable(
-    accessOf(user, resource).flatMap:
-      case None => IO.pure(Left(AuthRefusal.ResourceMissing(resource.kind)))
-      case Some(level) if !level.includes(Access.Own) =>
-        IO.pure(Left(AuthRefusal.NotOwner(resource.kind)))
-      case Some(_) => action.map(Right(_)),
-  )
+    sharing(user, resource)((kind, held) =>
+      relinking(kind, held, resource)(_ =>
+        links.delete(LinkTarget.Sharing(resource, Role.Viewer)),
+      ),
+    )
 
   /**
-    * Sets or withdraws a subject's access, unless that would leave the resource
-    * without an owner. Whom the grants reached before is read under the lock,
-    * and only when the change takes access from someone.
+    * Runs an action if the user may share any of a resource's actions, given
+    * its kind and the actions the user may take. To anyone who may do nothing
+    * to it, or if its kind is not registered, it is missing.
+    */
+  private def sharing[X]
+    (user: User, resource: Resource)
+    (action: (ResourceKind, Set[Action]) => IO[X])
+    : Answer[X] = failures.attemptRefusable(
+    grants.kind(resource.kind) match
+      case None => IO.pure(Left(AuthRefusal.ResourceMissing(resource.kind)))
+      case Some(kind) => actionsOf(user, resource).flatMap(held =>
+          if held.isEmpty then
+            IO.pure(Left(AuthRefusal.ResourceMissing(resource.kind)))
+          else if !held.exists(SharingService.shares) then
+            IO.pure(Left(AuthRefusal.MayNotShare(resource.kind)))
+          else action(kind, held).map(Right(_)),
+        ),
+  )
+
+  private def refused(refuse: Boolean, refusal: AuthRefusal): IO[Unit] = IO
+    .raiseWhen(refuse)(AuthProblem(refusal))
+
+  /**
+    * Sets or withdraws a subject's role, unless the sharer could not have
+    * granted the role it replaces, or it would leave the resource without an
+    * owner. Whom the grants reached before is read under the lock, and only
+    * when the change takes an action from someone.
     */
   private def change
     (
+      kind: ResourceKind,
+      sharer: Set[Action],
       resource: Resource,
       subject: Subject,
-      level: Option[Access],
+      role: Option[Role],
     )
     : IO[Unit] = locking(resource)(
     for
       held <- grants.granted(resource)
       _    <- refuseUnless(
-        !SharingService.orphans(held, subject, level),
+        held
+          .filter(_.subject == subject)
+          .forall(before => kind.mayGrant(sharer, before.role)),
+        AuthRefusal.MayNotShare(kind.name),
+      )
+      _ <- refuseUnless(
+        !SharingService.orphans(kind, held, subject, role),
         AuthRefusal.LastOwner(resource.kind),
       )
       formerly <-
-        if SharingService.takes(held, subject, level) then
+        if SharingService.takes(kind, held, subject, role) then
           grants.holding(resource)
         else DBIO.successful(Set.empty[Long])
-      _ <- level.fold(grants.revoke(resource, subject))(granted =>
+      _ <- role.fold(grants.revoke(resource, subject))(granted =>
         grants.grant(Grant(resource, subject, granted)),
       )
     yield formerly,
   ).flatMap(formerly => told(resource, formerly))
 
-  /** Changes a resource's invite link under its lock. */
-  private def relinking[X](resource: Resource)(change: DBIO[X]): IO[X] =
-    locking(resource)(change).flatTap(_ => told(resource, Set.empty))
+  /**
+    * Changes a resource's invite link under its lock, given the role its link
+    * grants now, if it has one.
+    */
+  private def relinking[X]
+    (
+      kind: ResourceKind,
+      sharer: Set[Action],
+      resource: Resource,
+    )
+    (change: Option[Role] => DBIO[X])
+    : IO[X] = locking(resource)(
+    links
+      .over(resource)
+      .map(_.map(_.role))
+      .flatMap(before =>
+        if before.forall(kind.mayGrant(sharer, _)) then change(before)
+        else DBIO.failed(AuthProblem(AuthRefusal.MayNotShare(kind.name))),
+      ),
+  ).flatTap(_ => told(resource, Set.empty))
 
   /** Runs a change under the resource's row lock, refused if it is missing. */
   private def locking[X](resource: Resource)(change: DBIO[X]): IO[X] =
@@ -316,26 +373,38 @@ object SharingService:
     resource.kind == Resource.userKind,
   )(AuthRefusal.ResourceMissing(resource.kind))
 
-  /** Whether the change lowers or withdraws what the subject held. */
+  /** Whether an action is sharing another, at one depth or any. */
+  private def shares(action: Action): Boolean = action match
+    case Action.Share(_) | Action.ShareAll(_) => true
+    case Action.Named(_)                      => false
+
+  /** Whether a role over a resource of a kind lets its holder share. */
+  private[server] def lets(kind: ResourceKind, role: Role): Boolean = kind
+    .actionsOf(role)
+    .exists(shares)
+
+  /** Whether the change takes from the subject an action it could take. */
   private[server] def takes
     (
+      kind: ResourceKind,
       held: List[Grant],
       subject: Subject,
-      level: Option[Access],
-    )
-    : Boolean = held
-    .filter(_.subject == subject)
-    .exists(before => !level.exists(_.includes(before.access)))
-
-  /** Whether the change would leave the resource with nobody holding `Own`. */
-  private[server] def orphans
-    (
-      held: List[Grant],
-      subject: Subject,
-      level: Option[Access],
+      role: Option[Role],
     )
     : Boolean =
-    val owners = held.filter(_.access == Access.Own).map(_.subject).toSet
-    val after  =
-      if level.contains(Access.Own) then owners + subject else owners - subject
-    after.isEmpty
+    val after = role.fold(Set.empty[Action])(kind.actionsOf)
+    held
+      .filter(_.subject == subject)
+      .exists(before => !kind.actionsOf(before.role).forall(_.coveredBy(after)))
+
+  /** Whether the change would leave the resource without an owner. */
+  private[server] def orphans
+    (
+      kind: ResourceKind,
+      held: List[Grant],
+      subject: Subject,
+      role: Option[Role],
+    )
+    : Boolean =
+    val after = held.filter(_.subject != subject).map(_.role) ++ role
+    !after.exists(role => kind.owns(kind.actionsOf(role)))
