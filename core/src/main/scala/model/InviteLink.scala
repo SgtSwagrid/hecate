@@ -32,7 +32,7 @@ enum LinkTarget(val kind: String):
     * @param role
     *   The role granted, never one that shares anything.
     */
-  case Sharing(resource: Resource, role: Role)
+  case Sharing(resource: Resource[?], role: Role)
     extends LinkTarget(LinkTarget.resourceKind)
 
 object LinkTarget:
@@ -53,7 +53,7 @@ object LinkTarget:
             case `groupKind`    => cursor.get[Long]("groupId").map(Joining(_))
             case `resourceKind` =>
               for
-                resource <- cursor.get[Resource]("resource")
+                resource <- cursor.get[Resource[?]]("resource")
                 role     <- cursor.get[Role]("role")
               yield Sharing(resource, role)
             case other => Left(DecodingFailure(
@@ -73,7 +73,7 @@ object LinkTarget:
   private def fields(target: LinkTarget): List[(String, Json)] = target match
     case Joining(groupId)        => List("groupId" -> groupId.asJson)
     case Sharing(resource, role) => List(
-        "resource" -> resource.asJson,
+        "resource" -> Encoder[Resource[?]].apply(resource),
         "role"     -> role.asJson,
       )
 

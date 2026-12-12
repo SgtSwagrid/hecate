@@ -1005,7 +1005,7 @@ final case class InviteLinkRow
         kind <- resourceKind
         id   <- resourceId
         name <- role
-      yield LinkTarget.Sharing(Resource(kind, id), Role(name)),
+      yield LinkTarget.Sharing(Resource.of(kind, id), Role(name)),
     )
 
 object InviteLinkRow:
@@ -1186,7 +1186,7 @@ enum EmailPurpose(val code: String):
   *   its resource and subject.
   *
   * @param resourceKind
-  *   The kind of the resource, as the host names it.
+  *   The name of the resource's kind.
   *
   * @param resourceId
   *   The identifier of the resource among those of its kind.
@@ -1218,7 +1218,7 @@ final case class GrantRow
   def toGrant: Option[Grant] = Subject
     .of(subjectKind, subjectId)
     .map(Grant(
-      Resource(resourceKind, resourceId),
+      Resource.of(resourceKind, resourceId),
       _,
       Role(role),
     ))

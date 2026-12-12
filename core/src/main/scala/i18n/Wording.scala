@@ -127,7 +127,7 @@ trait Wording:
     * not see.
     *
     * @param kind
-    *   The kind of the resource, as the host names it.
+    *   The name of the resource's kind.
     *
     * @return
     *   A sentence naming the kind.
@@ -139,7 +139,7 @@ trait Wording:
     * does not own it.
     *
     * @param kind
-    *   The kind of the resource, as the host names it.
+    *   The name of the resource's kind.
     *
     * @return
     *   A sentence naming the kind.
@@ -151,7 +151,7 @@ trait Wording:
     * owning it.
     *
     * @param kind
-    *   The kind of the resource, as the host names it.
+    *   The name of the resource's kind.
     *
     * @return
     *   A sentence naming the kind.

@@ -19,7 +19,7 @@ import io.circe.Codec
   */
 final case class Grant
   (
-    resource: Resource,
+    resource: Resource[?],
     subject: Subject,
     role: Role,
   )

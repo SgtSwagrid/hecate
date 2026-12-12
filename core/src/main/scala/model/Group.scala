@@ -102,7 +102,7 @@ final case class NamedSubject(subject: Subject, name: Option[String])
 final case class ManagedGroup
   (
     group: Group,
-    actions: Set[Action],
+    actions: Set[Action[Action.Standard]],
     members: List[NamedSubject],
     invitees: List[NamedSubject] = List.empty,
     applicants: List[User] = List.empty,

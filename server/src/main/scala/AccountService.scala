@@ -110,13 +110,13 @@ final class AccountService
     */
   def list(user: User): Answer[List[ManagedAccount]] = failures.attempt(db.run(
     for
-      held <- grants.actionsOverAt(user.id, Resource.userKind).map(_ - user.id)
+      held <- grants.actionsOverAt(user.id, ResourceKind.User).map(_ - user.id)
       ids = held.keys.toSeq
       rows <- ifAny(ids)(Seq.empty[UserRow]): wanted =>
         tables.users.filter(_.id inSet wanted).sortBy(_.usernameKey).result
       suspended   <- users.suspendedAmong(ids)
       temporary   <- users.temporaryAmong(ids)
-      managers    <- grants.managersAt(Resource.userKind, ids, Action.View)
+      managers    <- grants.managersAt(ResourceKind.User, ids, Action.View)
       invitations <- groups.invitationsOf(ids)
     yield rows
       .map(row =>
@@ -152,11 +152,13 @@ final class AccountService
     *   An answer with the managers but the user, owners first, or a refusal;
     *   none for an account its user manages alone.
     */
-  def managers(user: User): Answer[List[Permitted[NamedSubject]]] = failures
-    .attempt(db.run(
+  def managers
+    (user: User)
+    : Answer[List[Permitted[NamedSubject, Action.Standard]]] =
+    failures.attempt(db.run(
       grants
         .managersAt(
-          Resource.userKind,
+          ResourceKind.User,
           Seq(user.id),
           Action.View,
         )
@@ -457,7 +459,11 @@ final class AccountService
     * action over it, under its user's row lock.
     */
   private def managing[X]
-    (user: Long, account: Long, action: Action)
+    (
+      user: Long,
+      account: Long,
+      action: Action[Action.Standard],
+    )
     (change: DBIO[X])
     : DBIO[X] =
     for
@@ -491,7 +497,13 @@ final class AccountService
     * Refuses unless the user may take an action over another's account; to
     * anyone else, the account is missing.
     */
-  private def permitted(user: Long, account: Long, action: Action): DBIO[Unit] =
+  private def permitted
+    (
+      user: Long,
+      account: Long,
+      action: Action[Action.Standard],
+    )
+    : DBIO[Unit] =
     if user == account then DBIO.failed(AuthProblem(AuthRefusal.ManagingSelf))
     else
       grants

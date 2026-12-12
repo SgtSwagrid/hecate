@@ -128,8 +128,8 @@ class AccountStoreSuite extends CatsEffectSuite:
     "what the host's cascade deletes with an account is no reason to refuse",
   ):
     // The host deletes the draft with its owner; the report outlives her.
-    val draft  = Resource("document", 1)
-    val report = Resource("document", 2)
+    val draft                                             = TestDb.Document(1)
+    val report                                            = TestDb.Document(2)
     val cascade: GrantStore => Seq[Subject] => DBIO[Unit] =
       grants => _ => grants.revokeOver(draft)
     withAccounts("cascaded", cascade): (users, _, grants, accounts, db) =>
@@ -156,9 +156,9 @@ object AccountStoreSuite:
 
   private val soon = System.currentTimeMillis + 60000
 
-  private val document = Resource("document", 1)
+  private val document = TestDb.Document(1)
 
-  private val unowned = Resource("document", 3)
+  private val unowned = TestDb.Document(3)
 
   private def withAccounts
     (

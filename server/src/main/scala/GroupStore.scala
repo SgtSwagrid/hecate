@@ -70,7 +70,7 @@ final class GroupStore
     db: Transactor,
     val grants: GrantStore,
     cascade: Seq[Subject] => DBIO[Unit] = _ => DBIO.unit,
-    resources: Resource => DBIO[Option[String]] = GroupStore.everywhere,
+    resources: Resource[?] => DBIO[Option[String]] = GroupStore.everywhere,
   ):
 
   /**
@@ -120,12 +120,10 @@ final class GroupStore
     * this to [[SharingService]] and [[LinkService]], so that groups and
     * accounts are shared like the host's resources.
     */
-  val named: Resource => DBIO[Option[String]] = resource =>
-    if resource.kind == Resource.groupKind then
-      lock(Seq(resource.id)).map(_.headOption.map(_.name))
-    else if resource.kind == Resource.userKind then
-      tables.lockUser(resource.id).map(_.map(_.username))
-    else resources(resource)
+  val named: Resource[?] => DBIO[Option[String]] =
+    case ResourceKind.Group(id) => lock(Seq(id)).map(_.headOption.map(_.name))
+    case ResourceKind.User(id)  => tables.lockUser(id).map(_.map(_.username))
+    case resource               => resources(resource)
 
   /**
     * Lists the groups a user manages, those over which they may take
@@ -142,7 +140,7 @@ final class GroupStore
   def managed(user: Long): IO[List[ManagedGroup]] = db.run:
     for
       acting <- subjects.subjectsAt(user)
-      held   <- grants.actionsOverOf(acting, Resource.groupKind)
+      held   <- grants.actionsOverOf(acting, ResourceKind.Group)
       groups <- rowsOf(held.keys.toSeq)
       ids = groups.map(_.id)
       enrolled <- namedIn(memberPairs, memberGroupPairs, ids)
@@ -284,7 +282,7 @@ final class GroupStore
   def invitations(user: Long): IO[List[Invitation]] = db.run:
     for
       acting   <- subjects.subjectsAt(user)
-      editable <- grants.accessibleAt(acting, Resource.groupKind, Action.Edit)
+      editable <- grants.accessibleAt(acting, ResourceKind.Group, Action.Edit)
       found    <- invitationsTo(
         Subject.User(user) +: editable.toSeq.sorted.map(Subject.Group(_)),
       )
@@ -360,7 +358,7 @@ final class GroupStore
       direct   <- subjects.directOf(user)
       nested   <- subjects.within(direct)
       acting   <- subjects.subjectsAt(user)
-      managing <- grants.accessibleAt(acting, Resource.groupKind, Action.Edit)
+      managing <- grants.accessibleAt(acting, ResourceKind.Group, Action.Edit)
       asked    <- groupsWith(requestPairs, user)
       invited  <- groupsWith(invitationPairs, user)
       found    <- findable(nested ++ asked).sortBy(_.name).result
@@ -469,7 +467,7 @@ final class GroupStore
     *   An effect producing each resource passed to the user, with everyone its
     *   grants reached before.
     */
-  def delete(user: Long, id: Long): IO[List[(Resource, Set[Long])]] = db.run(
+  def delete(user: Long, id: Long): IO[List[(Resource[?], Set[Long])]] = db.run(
     (
       for
         acting  <- subjects.subjectsAt(user)
@@ -789,13 +787,7 @@ final class GroupStore
     invitee
       .resource
       .fold(DBIO.successful(Set.empty[Long]))(resource =>
-        grants
-          .grantedAt(
-            resource.kind,
-            Seq(resource.id),
-            Action.Edit,
-          )
-          .flatMap(holding => subjects.usersOf(holding.map(_.subject).distinct)),
+        grants.holding(resource, Action.Edit),
       )
       .map(answerers =>
         invitee match
@@ -986,7 +978,7 @@ final class GroupStore
     for
       rows <- rowsOf(groups.distinct)
       ids = rows.map(_.id)
-      holding    <- grants.grantedAt(Resource.groupKind, ids, Action.View)
+      holding    <- grants.grantedAt(ResourceKind.Group, ids, Action.View)
       managers   <- subjects.usersOf(holding.map(_.subject).distinct)
       enclosing  <- subjects.enclosure(ids)
       enrolled   <- pairsIn(memberPairs, enclosing.toSeq)
@@ -1008,19 +1000,21 @@ final class GroupStore
     * and otherwise whoever the host decides.
     */
   private[server] def grantsChanged
-    (resource: Resource, formerly: Set[Long])
-    : IO[Affected] =
-    if resource.kind == Resource.groupKind then
-      surroundings(Seq(resource.id)).map(around =>
+    (
+      resource: Resource[?],
+      formerly: Set[Long],
+    )
+    : IO[Affected] = resource match
+    case ResourceKind.Group(id) => surroundings(Seq(id)).map(around =>
         Affected.Groups(
           Audience.People(around.people ++ formerly),
           around.enclosing,
         ),
       )
-    else if resource.kind == Resource.userKind then
-      db.run(grants.holding(resource))
-        .map(managers => Affected.Accounts(managers ++ formerly + resource.id))
-    else IO.pure(Affected.Grants(resource, formerly))
+    case ResourceKind.User(id) => db
+        .run(grants.holding(resource))
+        .map(managers => Affected.Accounts(managers ++ formerly + id))
+    case _ => IO.pure(Affected.Grants(resource, formerly))
 
   /**
     * The groups whose surroundings deleting this one would change: the group,
@@ -1129,8 +1123,11 @@ final class GroupStore
     *   An action yielding every resource now locked.
     */
   private def lockResources
-    (doomed: Seq[Long], locked: Set[Resource])
-    : DBIO[Set[Resource]] = grants
+    (
+      doomed: Seq[Long],
+      locked: Set[Resource[?]],
+    )
+    : DBIO[Set[Resource[?]]] = grants
     .ownedByAny(doomed.map(Subject.Group(_)))
     .flatMap(owned =>
       val others = owned.filterNot(GroupStore.among(doomed))
@@ -1251,7 +1248,9 @@ final class GroupStore
     )(held => ensureMay(held, user, group, Action.Edit).flatMap(_ => change))
 
   /** The actions a user may take over a group, in the caller's transaction. */
-  private def actionsAt(user: Long, group: Long): DBIO[Set[Action]] = subjects
+  private def actionsAt
+    (user: Long, group: Long)
+    : DBIO[Set[Action[Action.Standard]]] = subjects
     .subjectsAt(user)
     .flatMap(grants.actionsHeld(_, Resource.group(group)))
 
@@ -1260,7 +1259,7 @@ final class GroupStore
       held: Seq[GroupRow],
       user: Long,
       group: Long,
-      action: Action,
+      action: Action[Action.Standard],
     )
     : DBIO[Unit] =
     if held.exists(_.id == group) then
@@ -1387,12 +1386,12 @@ object GroupStore:
     case _                 => false
 
   /** The default lookup of resources, locking nothing and finding each. */
-  val everywhere: Resource => DBIO[Option[String]] =
+  val everywhere: Resource[?] => DBIO[Option[String]] =
     resource => DBIO.successful(Some(resource.kind))
 
   /** Whether a resource is one of the given groups. */
-  private def among(groups: Seq[Long])(resource: Resource): Boolean =
-    resource.kind == Resource.groupKind && groups.contains(resource.id)
+  private def among(groups: Seq[Long])(resource: Resource[?]): Boolean =
+    ResourceKind.Group.unapply(resource).exists(groups.contains)
 
   /**
     * The memberships that take the doomed groups' place: each surviving member

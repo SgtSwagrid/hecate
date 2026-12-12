@@ -209,7 +209,7 @@ for logs.
 Groups hold people and other groups: a group may be a *member* of any number of other groups,
 to any depth (see *Groups as members* below), and that is the only way one group sits inside
 another. A group is itself a resource
-(`Resource.group(id)`, of the kind `Resource.groupKind`, which your own resources must not use),
+(`Resource.group(id)`, of the kind `ResourceKind.Group`, whose name your own kinds must not use),
 so who manages it is decided by grants over it, shared like any resource's (see *Sharing*), with
 the roles of `ResourceKind.Group`: a `viewer` may `view` it, seeing who is in it, invited to it
 and asking to join (`GET /api/groups`, a `ManagedGroup` each, with the actions the reader may
@@ -365,10 +365,13 @@ to something deleted meanwhile:
 
 ```scala
 LinkService(links, groups, db, resources = {
-  case Resource("document", id) => documents.filter(_.id === id).forUpdate.map(_.title).result.headOption
-  case _                        => DBIO.successful(None)
+  case Document(id) => documents.filter(_.id === id).forUpdate.map(_.title).result.headOption
+  case _            => DBIO.successful(None)
 })
 ```
+
+The hook is handed a resource of any kind (a `Resource[?]`), and each kind recognises its own
+(`Document` is the kind declared under *Grants* below).
 
 `GrantStore.revokeOver`, which you already call when deleting a resource, turns its link off
 too. Codes are short enough to type, which means they can be guessed: there are some fifty
@@ -521,7 +524,7 @@ so that clients offer it only then.
 
 An organisation often runs its members' accounts itself: creates them, resets a forgotten
 password, suspends one, and deletes them when they leave. An account is therefore a resource too
-(`Resource.user(id)`, of the kind `Resource.userKind`, which your own resources must not use), and
+(`Resource.user(id)`, of the kind `ResourceKind.User`, whose name your own kinds must not use), and
 grants over it decide who *manages* it, as they decide who manages a group, with the roles of
 `ResourceKind.User`:
 
@@ -583,7 +586,7 @@ once too, as you agree for both sides. A username taken, or given twice, is refu
 ```scala
 val accountService = AccountService(tables, db, users, groups, Some(accounts))
 val accountEndpoints = AccountEndpoints(accountService, served).api ++
-  SharingEndpoints(sharing, Resource.userKind, SharingApi.of("accounts"), served).grants
+  SharingEndpoints(sharing, ResourceKind.User, served).grants
 ```
 
 Serve an account's grants alone: an invite link to an account would let anyone who follows it
@@ -592,34 +595,52 @@ manage it, so `SharingService` refuses to make one.
 ### Grants
 
 A grant gives a `Subject` (a `User`, a `Group` or the `System`) a `Role` over a `Resource`.
-Resources are named in your application's terms, as a kind and an identifier, so the library
-never knows what they are; but it knows each kind's *roles*, which you declare in code as a
-`ResourceKind` and register with the `GrantStore` when it is made. A role is a name used across
-kinds (`Role.Viewer`, `Role.Editor`, `Role.Owner`, or your own), and each kind says which roles it
-accepts and which of its *actions* each means there. Actions are named per kind (`Action.View`,
-`Action.Edit`, `Action.Delete`, or your own `Action.Named("comment")`), and sharing is an action
-too: `Action.Share(a)` lets its holder grant `a` to others, `Action.Share(Action.Share(a))` lets
-them grant that, and so on, while `Action.ShareAll(a)` is sharing `a` at every depth at once.
+The library never knows what your resources are, but it knows their *kinds*, which you declare
+in code, each once, as a `ResourceKind`, and register with the `GrantStore` when it is made. A
+kind names its *actions*, the cases of an enumeration of your own (or `Action.Standard`: `View`,
+`Edit` and `Delete`), and says which *roles* it accepts and which of its actions each means
+there. A role is a name used across kinds (`Role.Viewer`, `Role.Editor`, `Role.Owner`, or your
+own). Sharing is an action too: `Action.Share(a)` lets its holder grant `a` to others,
+`Action.Share(Action.Share(a))` lets them grant that, and so on, while `Action.ShareAll(a)` is
+sharing `a` at every depth at once.
 
 ```scala
 // Viewers see, editors change, owners delete and share everything at any depth.
-val documents = ResourceKind.standard("document")
+val Document = ResourceKind.standard("document")
 
-// Or roles of your own, such as one that comments and passes that on.
-val comment  = Action.Named("comment")
-val reviewer = Role("reviewer")
-val essays = ResourceKind("essay", List(
-  Role.Viewer -> Set(Action.View),
-  reviewer    -> Set(Action.View, comment, Action.Share(Action.View), Action.Share(comment)),
-  Role.Owner  -> ResourceKind.standard("essay", comment).actionsOf(Role.Owner),
-))
+// Or actions and roles of your own, such as a role that comments and passes that on.
+enum EssayAction extends Action.Named[EssayAction] derives Action.Names:
+  case View, Comment, Publish
 
-val grants = GrantStore(tables, db, Subjects(tables, db, operators), Seq(documents, essays))
+val Reviewer = Role("reviewer")
+
+val Essay = ResourceKind.of("essay")(
+  Role.Viewer.means(EssayAction.View),
+  Reviewer.means(
+    EssayAction.View,
+    EssayAction.Comment,
+    Action.Share(EssayAction.View),
+    Action.Share(EssayAction.Comment),
+  ),
+  Role.Owner.owning(EssayAction.values*), // Each action, and sharing it at any depth.
+)
+
+val grants = GrantStore(tables, db, Subjects(tables, db, operators), Seq(Document, Essay))
 val groups = GroupStore(tables, db, grants, cascade)
 ```
 
+Everything else is made of those values: `Document(id)` is a document as a resource, a
+`Resource[?]` of any kind is recognised by `case Document(id)`, and an action is tied to its kind
+by its type, so that asking whether someone may `EssayAction.Publish` a document does not
+compile. The only strings left are the name of each kind (`"document"`) and of each role
+(`"reviewer"`), each written once, where it is declared. Both are stored with every grant, so
+never change them. An action is sent by its name (its case's, in lower case: `comment`,
+`share(comment)`), which is never stored, so actions may be renamed, added and removed as long
+as client and server agree. Declare kinds and their actions where both can see them.
+
 The store refuses kinds that share a name (groups and accounts are registered already), name a
-role twice, have no role owning their resources, or name a role `view`, `edit` or `own`, which
+role twice, name two actions alike or one whose name is empty or holds a parenthesis or an
+asterisk, have no role owning their resources, or name a role `view`, `edit` or `own`, which
 were levels of access before roles replaced them (the upgrade of the stored grants rewrites those
 as `viewer`, `editor` and `owner`). A grant of a role its kind does not accept, or over a kind not
 registered, confers nothing: `grant` and `raise` refuse to store one, and `grants.unaccepted`
@@ -630,12 +651,22 @@ access through it, so that all agree on whom each user acts as, the system inclu
 
 ```scala
 // In the transaction that creates the thing, so that it is never left without an owner:
-grants.grant(Grant(Resource("document", id), Subject.User(creator), Role.Owner))
+grants.grant(Grant(Document(id), Subject.User(creator), Role.Owner))
 
-grants.actions(user, Resource("document", id))           // Every action the user may take.
-grants.may(user, Resource("document", id), Action.Edit)   // Whether they may change it.
-grants.accessible(user, "document", Action.View)          // Every document they may see.
+grants.actions(user, Document(id))                    // Every action the user may take.
+grants.may(user, Document(id), Action.Edit)           // Whether they may change it.
+grants.may(user, Essay(id), EssayAction.Publish)      // An action of the kind's own.
+grants.accessible(user, Document, Action.View)        // Every document they may see.
+grants.actionsOver(user, Essay)                       // Their actions over each essay.
 ```
+
+Each check is typed by the kind it is over: `grants.may(user, Document(id), EssayAction.Publish)`
+does not compile, as documents name no such action. Kinds that share one enumeration (every
+`ResourceKind.standard` kind, groups and accounts share `Action.Standard`) are not told apart by
+the type, so read a resource a request names with its own kind's codec
+(`given Codec[Resource[EssayAction]] = Essay.codec`), which refuses any other kind's name; there
+is no codec for a typed resource otherwise. A set of actions sent to a browser is read leniently:
+an action the reader does not know is left out, so that a tab on an earlier version keeps working.
 
 A user may take the actions of every role reaching them. A grant to a group reaches every member
 of it and of every group within it, but never the other way round, and a grant to the system
@@ -648,8 +679,8 @@ whose permissions follow another's (a chapter of a book, a comment on a document
 of its own: check the actions over the thing it belongs to. Something said of a person about a
 resource (a task assigned to them) is a grant too, of a role meaning what that lets them do.
 
-Two small types carry access to the client: `Permitted` pairs a value with the actions its
-reader may take over it, and `Gated` marks one part of a resource as shown, absent, or
+Two small types carry access to the client: `Permitted[X, A]` pairs a value with the actions
+of its kind (`A`, as `EssayAction`) its reader may take over it, and `Gated` marks one part of a resource as shown, absent, or
 withheld from this reader, which are never to be conflated.
 
 ### Sharing
@@ -663,14 +694,17 @@ kind's actions at any depth (`ResourceKind.owns`), and no link grants a role tha
 share. Each change locks the resource's row through the same `resources` hook as `LinkService`,
 so that two owners giving up ownership at once cannot each see the other still owning it; and
 deleting a group passes whatever it alone owned to whoever deleted it, as its highest owning
-role. Serve it once per kind of resource, beneath that kind's own path, and serve a group's grants
-alone, as its link is `GroupApi`'s:
+role. Serve it once per kind of resource, beneath `/api/{kind}/{id}` by the kind's name (groups
+and accounts beneath `/api/groups/{id}` and `/api/accounts/{id}`, beside their other endpoints;
+`SharingApi.of(kind)` describes the endpoints; for a path of your own, such as `documents`, give
+the segment to `SharingApi.beneath(segment)`, `SharingEndpoints` and `SharingState` alike), and serve a group's grants alone, as its link is
+`GroupApi`'s:
 
 ```scala
 val sharing = SharingService(LinkStore(tables), groups, db, groups.named)
 
-val sharingEndpoints = SharingEndpoints(sharing, "document", SharingApi.of("documents"), served).api
-val groupManagers    = SharingEndpoints(sharing, Resource.groupKind, SharingApi.of("groups"), served).grants
+val sharingEndpoints = SharingEndpoints(sharing, Document, served).api
+val groupManagers    = SharingEndpoints(sharing, ResourceKind.Group, served).grants
 ```
 
 A change to a group's grants is told as `Affected.Groups`, as its members see its owners.
@@ -678,10 +712,14 @@ A change to a group's grants is told as `Affected.Groups`, as its members see it
 A resource someone may do nothing to, or of a kind the store does not register, is reported to them
 as missing (`ResourceMissing`), and a change they may not make as `MayNotShare`. Only stored
 grants let anyone share, but if your application derives actions of its own, pass them as
-`access`, so that a resource its user may see is never reported to them as missing:
+`access`, kind by kind, so that a resource its user may see is never reported to them as
+missing. A kind you pass nothing for is decided by the stored grants alone:
 
 ```scala
-SharingService(links, groups, db, resources, access = Some(myActions))
+SharingService(links, groups, db, resources, access = Seq(
+  SharingService.Access(Document, (user, id) => documentActions(user, id)), // IO[Set[Action[Action.Standard]]]
+  SharingService.Access(Essay, (user, id) => essayActions(user, id)),       // IO[Set[Action[EssayAction]]]
+))
 ```
 
 ### Telling people what changed
@@ -782,10 +820,10 @@ first; `claim(username, password)` keeps a guest's account. Offer the first only
 
 `AccountsState(auth)`, likewise headless, is the accounts the user manages and who manages their
 own, with a command for each power over them; an account's managers are a `SharingState` of the
-segment `accounts`, without a link (`linked = false`).
+kind `ResourceKind.User`, without a link (`linked = false`).
 
 Three more are made by a view for what it shows, and start every request through its own bindings:
-`SharingState(auth, segment, id, reloads)`, one resource's grants and link as its owner sees and
+`SharingState(auth, kind, id, reloads)`, one resource's grants and link as its owner sees and
 changes them; `InviteLinks(auth, groups)`, which shows where a link leads and follows it; and
 `Recipients(auth, groups)`, whom the user may address, for a picker of people and groups.
 

@@ -5,8 +5,8 @@ import cats.effect.{IO, Ref}
 import cats.effect.std.Console
 import cats.syntax.all.*
 import com.alecdorrington.hecate.model.{
-  AuthRefusal, Grant, InviteCode, LinkPreview, LinkTarget, Resource, Subject,
-  User,
+  Action, AuthRefusal, Grant, InviteCode, LinkPreview, LinkTarget, Resource,
+  Role, Subject, User,
 }
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import slick.dbio.DBIO
@@ -63,7 +63,7 @@ final class LinkService
     links: LinkStore,
     groups: GroupStore,
     db: Transactor,
-    resources: Resource => DBIO[Option[String]] = _ => DBIO.successful(None),
+    resources: Resource[?] => DBIO[Option[String]] = _ => DBIO.successful(None),
     report: Throwable => IO[Unit] = error => Console[IO].printStackTrace(error),
     guesses: Int = 20,
     window: FiniteDuration = 1.hour,
@@ -164,13 +164,22 @@ final class LinkService
 
   private def has(user: Long, target: LinkTarget): IO[Boolean] = target match
     case LinkTarget.Joining(_)              => IO.pure(false)
-    case LinkTarget.Sharing(resource, role) => grants
-        .actions(user, resource)
-        .map(held =>
-          grants
-            .kind(resource.kind)
-            .exists(_.actionsOf(role).forall(_.coveredBy(held))),
-        )
+    case LinkTarget.Sharing(resource, role) => covered(user, resource, role)
+
+  /** Whether the user may already take every action a role would let them. */
+  private def covered[A <: Action.Named[A]]
+    (
+      user: Long,
+      resource: Resource[A],
+      role: Role,
+    )
+    : IO[Boolean] = grants
+    .actions(user, resource)
+    .map(held =>
+      grants
+        .kindOf(resource)
+        .exists(_.actionsOf(role).forall(_.coveredBy(held))),
+    )
 
   private def take(user: Long, code: String): IO[LinkTarget] =
     for
@@ -235,7 +244,7 @@ final class LinkService
   private def usable(target: LinkTarget): Boolean = target match
     case LinkTarget.Joining(_)              => true
     case LinkTarget.Sharing(resource, role) =>
-      grants.accepts(resource.kind, role)
+      grants.kind(resource.kind).exists(_.accepts(role))
 
   private def missed(who: Option[Long], now: Long): IO[Nothing] = misses
     .update(tried =>

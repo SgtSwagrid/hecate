@@ -3,7 +3,7 @@ package server
 
 import cats.effect.IO
 import com.alecdorrington.hecate.model.{
-  Action, AuthRefusal, Grant, Resource, Role, Subject,
+  Action, AuthRefusal, Grant, Resource, ResourceKind, Role, Subject,
 }
 import slick.dbio.DBIO
 
@@ -125,7 +125,7 @@ final class AccountStore
     */
   private def handBack(user: Long, leaving: Seq[Subject]): DBIO[Unit] = grants
     .ownedSolelyBy(leaving)
-    .map(_.filter(owned => owned.kind == Resource.userKind && owned.id != user))
+    .map(_.flatMap(ResourceKind.User.of).filter(_.id != user))
     .flatMap(accounts =>
       DBIO.seq(
         accounts
@@ -147,9 +147,11 @@ final class AccountStore
 
   private def refuseOrphans(doomed: Seq[Subject]): DBIO[Unit] = grants
     .ownedSolelyBy(doomed)
-    .map(_.filterNot(owned =>
-      owned.kind == Resource.groupKind || owned.kind == Resource.userKind,
-    ))
+    .map(
+      _.filter:
+        case ResourceKind.Group(_) | ResourceKind.User(_) => false
+        case _                                            => true,
+    )
     .flatMap(orphaned =>
       refuseUnless(
         orphaned.isEmpty,

@@ -460,11 +460,11 @@ class MemberGroupsSuite extends CatsEffectSuite:
         )
         grants = TestDb.grantStore(db)
         _ <- Fixtures.grant(grants, db)(
-          Resource("book", 1),
+          TestDb.Book(1),
           Subject.Group(club.id),
           Role.Viewer,
         )
-        holders <- grants.holders(Resource("book", 1))
+        holders <- grants.holders(TestDb.Book(1))
       yield assert(
         holders.contains(member.id),
         "the grant missed a member",

@@ -1,9 +1,11 @@
 package com.alecdorrington.hecate
 package api
 
+import com.alecdorrington.hecate.model.{Resource, ResourceKind}
+
 /**
-  * The cookies and text length limits that every server and client of this
-  * library's API agree on. The server enforces the limits, so that nothing
+  * The cookies, paths and text length limits that every server and client of
+  * this library's API agree on. The server enforces the limits, so that nothing
   * longer is ever stored, hashed or compared.
   */
 object Protocol:
@@ -17,6 +19,22 @@ object Protocol:
     * to the host's wording.
     */
   val languageCookie: String = "language"
+
+  /**
+    * Names the path segment the sharing of a kind's resources is served
+    * beneath, as in `/api/{segment}/{id}/grants`: the kind's name, but `groups`
+    * for groups and `accounts` for accounts, beside their other endpoints.
+    *
+    * @param kind
+    *   The kind of resource.
+    *
+    * @return
+    *   The path segment.
+    */
+  def sharingSegment(kind: ResourceKind[?]): String = kind.name match
+    case Resource.groupKind => "groups"
+    case Resource.userKind  => "accounts"
+    case name               => name
 
   /** The most characters a username, group name or recovery code may have. */
   val maxNameLength: Int = 256

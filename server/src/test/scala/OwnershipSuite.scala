@@ -7,7 +7,7 @@ import cats.effect.IO
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
   Action, AuthRefusal, Gated, GroupDetails, Invitee, NamedSubject, Resource,
-  Role, Subject, User,
+  ResourceKind, Role, Subject, User,
 }
 import munit.CatsEffectSuite
 
@@ -44,7 +44,7 @@ class OwnershipSuite extends CatsEffectSuite:
       yield
         assertEquals(
           mine.map(view =>
-            (view.group.id, TestDb.role(Resource.groupKind, view.actions)),
+            (view.group.id, TestDb.role(ResourceKind.Group, view.actions)),
           ),
           List(team.id -> Role.Owner),
         )
@@ -91,7 +91,7 @@ class OwnershipSuite extends CatsEffectSuite:
         deleted <- refusal(groups.delete(viewer.id, team.id))
       yield
         assertEquals(
-          seen.map(view => TestDb.role(Resource.groupKind, view.actions)),
+          seen.map(view => TestDb.role(ResourceKind.Group, view.actions)),
           List(Role.Viewer),
         )
         assertEquals(
@@ -204,7 +204,7 @@ class OwnershipSuite extends CatsEffectSuite:
         _    <- groups.rename(colleague.id, rota.id, "Weekly rota")
       yield assertEquals(
         seen.map(view =>
-          (view.group.id, TestDb.role(Resource.groupKind, view.actions)),
+          (view.group.id, TestDb.role(ResourceKind.Group, view.actions)),
         ),
         List(rota.id -> Role.Owner),
       )
@@ -250,7 +250,7 @@ class OwnershipSuite extends CatsEffectSuite:
         assertEquals(
           managing
             .find(_.group.id == rota.id)
-            .map(view => TestDb.role(Resource.groupKind, view.actions)),
+            .map(view => TestDb.role(ResourceKind.Group, view.actions)),
           Some(Role.Owner),
         )
         assertEquals(left.map(_.group.id), List(shared.id))
@@ -341,7 +341,7 @@ class OwnershipSuite extends CatsEffectSuite:
       Set("Ops@Example.com", "two@example.com"),
     ): world =>
       import world.*
-      val document = Resource("document", 1)
+      val document = TestDb.Document(1)
       for
         operator <- register(users, "operator")
         two      <- register(users, "two")
@@ -356,10 +356,10 @@ class OwnershipSuite extends CatsEffectSuite:
         listed   <- groups.grants.addressable(operator.id)
         held     <- grants
           .actions(operator.id, document)
-          .map(TestDb.roleOf(document.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
         theirs <- grants
           .actions(pending.id, document)
-          .map(TestDb.roleOf(document.kind, _))
+          .map(TestDb.roleOf(TestDb.Document, _))
         holders <- grants.holders(document)
       yield
         assertEquals(
@@ -460,7 +460,7 @@ object OwnershipSuite:
 
     def give
       (
-        resource: Resource,
+        resource: Resource[?],
         subject: Subject,
         role: Role,
       )

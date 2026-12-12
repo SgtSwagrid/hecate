@@ -2,6 +2,7 @@ package com.alecdorrington.hecate
 package server
 
 import cats.effect.IO
+import com.alecdorrington.hecate.api.Protocol
 import com.alecdorrington.hecate.model.{
   Action, Grant, LinkTarget, NamedSubject, Permitted, Resource, ResourceKind,
   Role, Subject,
@@ -9,8 +10,8 @@ import com.alecdorrington.hecate.model.{
 import slick.dbio.DBIO
 
 /**
-  * A store of grants: which subjects hold which roles over which resources,
-  * named in the host's own terms, and the resolver of the actions each user may
+  * A store of grants: which subjects hold which roles over which resources, of
+  * the kinds the host declares, and the resolver of the actions each user may
   * take through them, joining the grants with the subjects the user acts as
   * ([[Subjects]]): themselves, the groups they belong to, and the system if the
   * host names them as acting for it. Access the host derives from its own data
@@ -20,11 +21,17 @@ import slick.dbio.DBIO
   * made ([[ResourceKind.Group]] and [[ResourceKind.User]] always are): a role
   * means the actions its kind says it does, and a grant of a role its kind does
   * not accept, or over a kind not registered, confers nothing. The store
-  * refuses to be made from kinds that share a name, name a role twice, have no
-  * role owning their resources ([[ResourceKind.owns]]), or name a role `view`,
-  * `edit` or `own` (once levels of access, rewritten as roles by
-  * [[AuthTables.createIfNotExists]]). [[unaccepted]] finds grants stored that
-  * confer nothing, for the host to check when it starts.
+  * refuses to be made from kinds that share a name, name a role twice, name two
+  * actions alike or one with no name or a parenthesis or asterisk in it (as an
+  * action is read back from its code), have no role owning their resources
+  * ([[ResourceKind.owns]]), or name a role `view`, `edit` or `own` (once levels
+  * of access, rewritten as roles by [[AuthTables.createIfNotExists]]).
+  * [[unaccepted]] finds grants stored that confer nothing, for the host to
+  * check when it starts.
+  *
+  * A check is typed by the kind of resource it is over: [[may]] takes a
+  * resource and an action of its kind's own enumeration, so that asking after
+  * an action of another's does not compile.
   *
   * An account ([[Resource.user]]) is a resource like any other: its user owns
   * it from the start ([[UserStore.register]]), and someone else owning it
@@ -56,7 +63,7 @@ final class GrantStore
     tables: AuthTables,
     db: Transactor,
     val subjects: Subjects,
-    kinds: Seq[ResourceKind],
+    kinds: Seq[ResourceKind[?]],
   ):
 
   /**
@@ -93,14 +100,15 @@ final class GrantStore
     (
       tables: AuthTables,
       db: Transactor,
-      kinds: Seq[ResourceKind],
+      kinds: Seq[ResourceKind[?]],
     ) = this(tables, db, Subjects(tables, db), kinds)
 
   import tables.profile.api.*
 
   private val links = LinkStore(tables)
 
-  private val registry: Map[String, ResourceKind] = GrantStore.registry(kinds)
+  private val registry: Map[String, ResourceKind[?]] =
+    GrantStore.registry(kinds)
 
   /**
     * Finds a kind of resource registered here.
@@ -111,7 +119,28 @@ final class GrantStore
     * @return
     *   The kind, or `None` if it is not registered.
     */
-  def kind(name: String): Option[ResourceKind] = registry.get(name)
+  def kind(name: String): Option[ResourceKind[?]] = registry.get(name)
+
+  /**
+    * The kind a resource is of, if registered. The one place a kind found by
+    * name is taken to be the resource's own, which the types cannot show: sound
+    * because a resource is made by its kind ([[ResourceKind.apply]]), or read
+    * as one of it by whoever names its type, and no two kinds registered share
+    * a name. A resource of some other kind of the same name, never registered,
+    * would be read by the registered kind's actions, none of which equals any
+    * of its own.
+    */
+  private[server] def kindOf[A <: Action.Named[A]]
+    (resource: Resource[A])
+    : Option[ResourceKind[A]] = registry
+    .get(resource.kind)
+    .map(_.asInstanceOf[ResourceKind[A]])
+
+  /** The kind, if it is the one registered under its name. */
+  private def registered[A <: Action.Named[A]]
+    (kind: ResourceKind[A])
+    : Option[ResourceKind[A]] =
+    Option.when(registry.get(kind.name).contains(kind))(kind)
 
   /**
     * Checks whether a grant would confer anything: its resource's kind is
@@ -123,13 +152,15 @@ final class GrantStore
     * @return
     *   Whether the grant's role means anything over its resource.
     */
-  def accepted(grant: Grant): Boolean = accepts(grant.resource.kind, grant.role)
+  def accepted(grant: Grant): Boolean = registry
+    .get(grant.resource.kind)
+    .exists(_.accepts(grant.role))
 
   /**
     * Checks whether a kind of resource is registered and accepts a role.
     *
     * @param kind
-    *   The name of the kind.
+    *   The kind.
     *
     * @param role
     *   The role.
@@ -137,8 +168,7 @@ final class GrantStore
     * @return
     *   Whether the role means anything over resources of the kind.
     */
-  def accepts(kind: String, role: Role): Boolean = registry
-    .get(kind)
+  def accepts(kind: ResourceKind[?], role: Role): Boolean = registered(kind)
     .exists(_.accepts(role))
 
   /**
@@ -190,16 +220,27 @@ final class GrantStore
   def raise(granted: Grant): DBIO[Unit] = ensureAccepted(granted)
     .andThen(lockAccount(granted.subject))
     .andThen(held(granted.resource, granted.subject).map(_.role).result)
-    .flatMap: roles =>
-      val have = meaning(granted.resource.kind, roles)
-      val want = meaning(
-        granted.resource.kind,
-        Seq(granted.role.name),
-      )
-      if !want.forall(_.coveredBy(have)) && have.forall(_.coveredBy(want)) then
-        replace(granted)
-      else DBIO.unit
+    .flatMap(roles =>
+      if raises(granted.resource, roles, granted.role) then replace(granted)
+      else DBIO.unit,
+    )
     .transactionally
+
+  /**
+    * Whether a role lets its holder take an action the roles held do not, and
+    * every action they do.
+    */
+  private def raises[A <: Action.Named[A]]
+    (
+      resource: Resource[A],
+      held: Seq[String],
+      role: Role,
+    )
+    : Boolean =
+    val kind = kindOf(resource)
+    val have = meaning(kind, held)
+    val want = meaning(kind, Seq(role.name))
+    !want.forall(_.coveredBy(have)) && have.forall(_.coveredBy(want))
 
   private def ensureAccepted(granted: Grant): DBIO[Unit] =
     if accepted(granted) then DBIO.unit
@@ -231,7 +272,7 @@ final class GrantStore
     * @return
     *   An action withdrawing the grant, doing nothing if there is none.
     */
-  def revoke(resource: Resource, subject: Subject): DBIO[Unit] =
+  def revoke(resource: Resource[?], subject: Subject): DBIO[Unit] =
     held(resource, subject).delete.unit
 
   /**
@@ -245,8 +286,9 @@ final class GrantStore
     * @return
     *   An action withdrawing every grant over the resource.
     */
-  def revokeOver(resource: Resource): DBIO[Unit] = rowsOver(resource)
+  def revokeOver(resource: Resource[?]): DBIO[Unit] = rowsOver(resource)
     .delete
+    // The role only completes the key, as a link is found by its resource.
     .flatMap(_ => links.delete(LinkTarget.Sharing(resource, Role.Viewer)))
 
   /**
@@ -274,7 +316,7 @@ final class GrantStore
     * @return
     *   An action yielding each such resource once, in the caller's transaction.
     */
-  def ownedSolelyBy(subjects: Seq[Subject]): DBIO[Seq[Resource]] = tables
+  def ownedSolelyBy(subjects: Seq[Subject]): DBIO[Seq[Resource[?]]] = tables
     .grants
     .filter(mine => heldByAny(mine, subjects) && owning(mine))
     .filterNot(mine =>
@@ -290,7 +332,7 @@ final class GrantStore
     .map(row => (row.resourceKind, row.resourceId))
     .distinct
     .result
-    .map(_.map((kind, id) => Resource(kind, id)))
+    .map(_.map(Resource.of(_, _)))
 
   /**
     * Finds the resources any of the given subjects owns.
@@ -301,9 +343,9 @@ final class GrantStore
     * @return
     *   An action yielding each such resource once, in ascending order.
     */
-  def ownedByAny(subjects: Seq[Subject]): DBIO[Seq[Resource]] = ifAny(subjects)(
-    Seq.empty[Resource],
-  ): owners =>
+  def ownedByAny(subjects: Seq[Subject]): DBIO[Seq[Resource[?]]] = ifAny(
+    subjects,
+  )(Seq.empty[Resource[?]]): owners =>
     tables
       .grants
       .filter(row => heldByAny(row, owners) && owning(row))
@@ -311,7 +353,7 @@ final class GrantStore
       .distinct
       .sortBy(identity)
       .result
-      .map(_.map((kind, id) => Resource(kind, id)))
+      .map(_.map(Resource.of(_, _)))
 
   /**
     * The resources of a kind that a user owns and nobody else holds anything
@@ -321,17 +363,19 @@ final class GrantStore
     *   The identifier of the user.
     *
     * @param kind
-    *   The kind of resource, as the host names it.
+    *   The kind of resource.
     *
     * @return
     *   A query of the identifiers of those resources.
     */
-  def ownedAlone(user: Long, kind: String): Query[Rep[Long], Long, Seq] =
+  def ownedAlone
+    (user: Long, kind: ResourceKind[?])
+    : Query[Rep[Long], Long, Seq] =
     val person = Subject.User(user)
     tables
       .grants
       .filter(mine =>
-        mine.resourceKind === kind && heldBy(mine, person) && owning(mine),
+        mine.resourceKind === kind.name && heldBy(mine, person) && owning(mine),
       )
       .filterNot(mine =>
         tables
@@ -353,7 +397,7 @@ final class GrantStore
     * @return
     *   An effect producing the grants.
     */
-  def over(resource: Resource): IO[List[Grant]] = db.run(granted(resource))
+  def over(resource: Resource[?]): IO[List[Grant]] = db.run(granted(resource))
 
   /** Runs an action against the store's database, for a resolver over it. */
   private[server] def run[X](action: DBIO[X]): IO[X] = db.run(action)
@@ -363,7 +407,7 @@ final class GrantStore
     * confer anything.
     *
     * @param kind
-    *   The kind of the resources, as the host names it.
+    *   The kind of the resources.
     *
     * @param ids
     *   The identifiers of the resources.
@@ -371,16 +415,8 @@ final class GrantStore
     * @return
     *   An effect producing the grants.
     */
-  def overAll(kind: String, ids: Seq[Long]): IO[List[Grant]] = db.run:
-    ifAny(ids.distinct)(List.empty[Grant]): wanted =>
-      tables
-        .grants
-        .filter(row =>
-          row.resourceKind === kind && (row.resourceId inSet wanted) &&
-          acceptedRow(row),
-        )
-        .result
-        .map(_.toList.flatMap(_.toGrant))
+  def overAll(kind: ResourceKind[?], ids: Seq[Long]): IO[List[Grant]] =
+    db.run(rowsAt(kind.name, ids)(acceptedRow))
 
   /**
     * Lists the grants over a resource that confer anything, within the caller's
@@ -392,7 +428,7 @@ final class GrantStore
     * @return
     *   An action yielding the grants.
     */
-  def granted(resource: Resource): DBIO[List[Grant]] = rowsOver(resource)
+  def granted(resource: Resource[?]): DBIO[List[Grant]] = rowsOver(resource)
     .filter(acceptedRow)
     .result
     .map(_.toList.flatMap(_.toGrant))
@@ -400,6 +436,9 @@ final class GrantStore
   /**
     * Resolves the actions a user may take over a resource through the grants
     * reaching them: those of every role they hold that its kind accepts.
+    *
+    * @tparam A
+    *   The enumeration of named actions of the resource's kind.
     *
     * @param user
     *   The identifier of the user.
@@ -410,19 +449,23 @@ final class GrantStore
     * @return
     *   An effect producing the actions, none if no grant reaches the user.
     */
-  def actions(user: Long, resource: Resource): IO[Set[Action]] =
-    db.run(actionsAt(user, resource))
+  def actions[A <: Action.Named[A]]
+    (user: Long, resource: Resource[A])
+    : IO[Set[Action[A]]] = db.run(actionsAt(user, resource))
 
   /** As [[actions]], in the caller's transaction. */
-  private[server] def actionsAt
-    (user: Long, resource: Resource)
-    : DBIO[Set[Action]] = subjects
+  private[server] def actionsAt[A <: Action.Named[A]]
+    (user: Long, resource: Resource[A])
+    : DBIO[Set[Action[A]]] = subjects
     .subjectsAt(user)
     .flatMap(actionsHeld(_, resource))
 
   /**
     * Checks whether the grants reaching a user let them take an action over a
-    * resource.
+    * resource, one its kind names or the sharing of one.
+    *
+    * @tparam A
+    *   The enumeration of named actions of the resource's kind.
     *
     * @param user
     *   The identifier of the user.
@@ -436,20 +479,20 @@ final class GrantStore
     * @return
     *   An effect producing whether the user may take it.
     */
-  def may
+  def may[A <: Action.Named[A]]
     (
       user: Long,
-      resource: Resource,
-      action: Action,
+      resource: Resource[A],
+      action: Action[A],
     )
     : IO[Boolean] = db.run(mayAt(user, resource, action))
 
   /** As [[may]], in the caller's transaction. */
-  private[server] def mayAt
+  private[server] def mayAt[A <: Action.Named[A]]
     (
       user: Long,
-      resource: Resource,
-      action: Action,
+      resource: Resource[A],
+      action: Action[A],
     )
     : DBIO[Boolean] = actionsAt(user, resource).map(action.coveredBy)
 
@@ -457,11 +500,14 @@ final class GrantStore
     * Lists the resources of one kind over which the grants reaching a user let
     * them take an action.
     *
+    * @tparam A
+    *   The kind's enumeration of named actions.
+    *
     * @param user
     *   The identifier of the user.
     *
     * @param kind
-    *   The kind of resource, as the host names it.
+    *   The kind of resource.
     *
     * @param action
     *   The action to take.
@@ -469,47 +515,79 @@ final class GrantStore
     * @return
     *   An effect producing the identifiers of the resources.
     */
-  def accessible(user: Long, kind: String, action: Action): IO[Set[Long]] = db
-    .run(subjects.subjectsAt(user).flatMap(accessibleAt(_, kind, action)))
+  def accessible[A <: Action.Named[A]]
+    (
+      user: Long,
+      kind: ResourceKind[A],
+      action: Action[A],
+    )
+    : IO[Set[Long]] =
+    db.run(subjects.subjectsAt(user).flatMap(accessibleAt(_, kind, action)))
 
   /**
     * Resolves, in one query, the actions a user may take over every resource of
     * one kind that a grant reaching them names.
     *
+    * @tparam A
+    *   The kind's enumeration of named actions.
+    *
     * @param user
     *   The identifier of the user.
     *
     * @param kind
-    *   The kind of resource, as the host names it.
+    *   The kind of resource.
     *
     * @return
     *   An effect producing each resource's identifier mapped to the actions the
     *   user may take over it; resources the user may do nothing to are absent.
     */
-  def actionsOver(user: Long, kind: String): IO[Map[Long, Set[Action]]] = db
-    .run(actionsOverAt(user, kind))
+  def actionsOver[A <: Action.Named[A]]
+    (user: Long, kind: ResourceKind[A])
+    : IO[Map[Long, Set[Action[A]]]] = db.run(actionsOverAt(user, kind))
 
   /**
     * As [[actionsOver]], in the caller's transaction, so that a host can read
     * them together with what it locks.
     *
+    * @tparam A
+    *   The kind's enumeration of named actions.
+    *
     * @param user
     *   The identifier of the user.
     *
     * @param kind
-    *   The kind of resource, as the host names it.
+    *   The kind of resource.
     *
     * @return
     *   An action yielding each resource's identifier mapped to the actions.
     */
-  def actionsOverAt(user: Long, kind: String): DBIO[Map[Long, Set[Action]]] =
-    subjects.subjectsAt(user).flatMap(actionsOverOf(_, kind))
+  def actionsOverAt[A <: Action.Named[A]]
+    (user: Long, kind: ResourceKind[A])
+    : DBIO[Map[Long, Set[Action[A]]]] = subjects
+    .subjectsAt(user)
+    .flatMap(actionsOverOf(_, kind))
+
+  /**
+    * Finds every user whom the grants over a resource reach: its personal
+    * grantees, the members of any group they are granted to or of a group
+    * within one, and, if granted to the system, everyone acting for it. The
+    * reverse of [[actions]].
+    *
+    * @param resource
+    *   The resource whose holders to find.
+    *
+    * @return
+    *   An effect producing the identifiers of the users.
+    */
+  def holders(resource: Resource[?]): IO[Set[Long]] = db.run(holding(resource))
 
   /**
     * Finds every user whom grants letting their holders take an action over a
-    * resource reach: its personal grantees, the members of any group they are
-    * granted to or of a group within one, and, if granted to the system,
-    * everyone acting for it. The reverse of [[may]].
+    * resource reach, as [[holders]] does those of any grant. The reverse of
+    * [[may]].
+    *
+    * @tparam A
+    *   The enumeration of named actions of the resource's kind.
     *
     * @param resource
     *   The resource whose holders to find.
@@ -520,27 +598,26 @@ final class GrantStore
     * @return
     *   An effect producing the identifiers of the users.
     */
-  def holders
-    (
-      resource: Resource,
-      action: Action = Action.View,
-    )
+  def holders[A <: Action.Named[A]]
+    (resource: Resource[A], action: Action[A])
     : IO[Set[Long]] = db.run(holding(resource, action))
 
-  /** As [[holders]], in the caller's transaction. */
-  private[server] def holding
-    (
-      resource: Resource,
-      action: Action = Action.View,
-    )
-    : DBIO[Set[Long]] = granted(resource)
-    .map(
-      _.filter(grant =>
-          action.coveredBy(meaning(resource.kind, Seq(grant.role.name))),
-        )
-        .map(_.subject),
-    )
-    .flatMap(subjects.usersOf)
+  /** As [[holders]] of any grant, in the caller's transaction. */
+  private[server] def holding(resource: Resource[?]): DBIO[Set[Long]] =
+    granted(resource).map(_.map(_.subject).distinct).flatMap(subjects.usersOf)
+
+  /** As [[holders]] of an action, in the caller's transaction. */
+  private[server] def holding[A <: Action.Named[A]]
+    (resource: Resource[A], action: Action[A])
+    : DBIO[Set[Long]] =
+    val kind = kindOf(resource)
+    granted(resource)
+      .map(
+        _.filter(grant => action.coveredBy(meaning(kind, Seq(grant.role.name))))
+          .map(_.subject)
+          .distinct,
+      )
+      .flatMap(subjects.usersOf)
 
   /**
     * Whoever owns each group, the system first, then people by username, then
@@ -550,7 +627,7 @@ final class GrantStore
     (groups: Seq[Long])
     : DBIO[Map[Long, List[NamedSubject]]] =
     rowsAt(Resource.groupKind, groups)(owning)
-      .flatMap(namedAt(Resource.groupKind, _))
+      .flatMap(namedAt(ResourceKind.Group, _))
       .map(_.view.mapValues(_.map(_.value)).toMap)
 
   /**
@@ -559,24 +636,26 @@ final class GrantStore
     * the system, people by username and groups by name; resources nobody may
     * act on are absent. In the caller's transaction.
     */
-  private[server] def managersAt
+  private[server] def managersAt[A <: Action.Named[A]]
     (
-      kind: String,
+      kind: ResourceKind[A],
       ids: Seq[Long],
-      action: Action,
+      action: Action[A],
     )
-    : DBIO[Map[Long, List[Permitted[NamedSubject]]]] =
+    : DBIO[Map[Long, List[Permitted[NamedSubject, A]]]] =
     grantedAt(kind, ids, action).flatMap(namedAt(kind, _))
 
   /**
     * Names the holders of some grants over resources of one kind, each with the
     * actions their grants there let them take.
     */
-  private def namedAt
-    (kind: String, holding: List[Grant])
-    : DBIO[Map[Long, List[Permitted[NamedSubject]]]] =
+  private def namedAt[A <: Action.Named[A]]
+    (
+      kind: ResourceKind[A],
+      holding: List[Grant],
+    )
+    : DBIO[Map[Long, List[Permitted[NamedSubject, A]]]] =
     val held = holding.map(_.subject)
-    val rank = registry.get(kind).fold((_: Role) => -1)(_.rank)
     for
       people <- subjects.usernames(held.collect { case Subject.User(id) => id })
       named  <- subjects.namesAt(held.collect { case Subject.Group(id) => id })
@@ -597,9 +676,9 @@ final class GrantStore
                   case Subject.Group(id) => named.get(id)
                   case Subject.System    => None,
               ),
-              meaning(kind, roles.map(_.name)),
+              roles.toSet.flatMap(kind.actionsOf),
             )
-            (roles.map(rank).max, manager),
+            (roles.map(kind.rank).max, manager),
           )
           .sortBy((highest, manager) =>
             (-highest, GrantStore.subjectOrder(manager.value)),
@@ -622,7 +701,7 @@ final class GrantStore
   def addressersOf(user: Long): IO[Set[Long]] = db.run:
     for
       groups   <- subjects.enclosingAt(user)
-      managers <- grantedAt(Resource.groupKind, groups, Action.Edit)
+      managers <- grantedAt(ResourceKind.Group, groups, Action.Edit)
       users    <- subjects.usersOf(managers.map(_.subject).distinct)
     yield users
 
@@ -639,11 +718,11 @@ final class GrantStore
     (
       user: Long,
       from: Seq[Subject],
-      named: Resource => DBIO[Option[String]],
+      named: Resource[?] => DBIO[Option[String]],
     )
-    : DBIO[List[(Resource, Set[Long])]] =
+    : DBIO[List[(Resource[?], Set[Long])]] =
     ownedSolelyBy(from).flatMap(orphaned =>
-      val theirs = from.flatMap(_.resource).toSet
+      val theirs = from.flatMap(_.resource).toSet[Resource[?]]
       DBIO
         .sequence(
           orphaned
@@ -651,16 +730,16 @@ final class GrantStore
             .toList
             .map(resource =>
               named(resource).flatMap(
-                _.fold(DBIO.successful(Option.empty[(Resource, Set[Long])]))(
+                _.fold(DBIO.successful(Option.empty[(Resource[?], Set[Long])]))(
                   _ =>
                     for
                       formerly <- holding(resource)
                       _        <- grant(Grant(
                         resource,
                         Subject.User(user),
-                        ownerOf(resource.kind),
+                        ownerOf(resource),
                       ))
-                    yield Some(resource -> formerly),
+                    yield Some((resource, formerly)),
                 ),
               ),
             ),
@@ -692,7 +771,7 @@ final class GrantStore
     def grow(doomed: Set[Long]): DBIO[Set[Long]] = ownedSolelyBy(
       Subject.User(user) +: doomed.toSeq.map(Subject.Group(_)),
     ).flatMap: owned =>
-      val found = owned.filter(_.kind == Resource.groupKind).map(_.id).toSet
+      val found = owned.collect { case ResourceKind.Group(id) => id }.toSet
       if found.subsetOf(doomed) then DBIO.successful(doomed)
       else grow(doomed ++ found)
     grow(Set.empty).map(_.toSeq.sorted)
@@ -714,7 +793,7 @@ final class GrantStore
   def addressable(user: Long): IO[List[Subject]] = db.run:
     for
       acting   <- subjects.subjectsAt(user)
-      groups   <- accessibleAt(acting, Resource.groupKind, Action.Edit)
+      groups   <- accessibleAt(acting, ResourceKind.Group, Action.Edit)
       admins   <- adminsOf(user)
       existing <- tables
         .groups
@@ -756,7 +835,7 @@ final class GrantStore
     case Subject.User(id)               =>
       for
         acting <- subjects.subjectsAt(user)
-        groups <- accessibleAt(acting, Resource.groupKind, Action.Edit)
+        groups <- accessibleAt(acting, ResourceKind.Group, Action.Edit)
         found  <- subjects
           .memberPairs
           .filter(pair => pair._2 === id && (pair._1 inSet groups))
@@ -790,27 +869,27 @@ final class GrantStore
     yield managers.map(_.subject).collect { case Subject.Group(id) => id }.toSet
 
   /** The actions any of some subjects may take over a resource. */
-  private[server] def actionsHeld
+  private[server] def actionsHeld[A <: Action.Named[A]]
     (
       subjects: Seq[Subject],
-      resource: Resource,
+      resource: Resource[A],
     )
-    : DBIO[Set[Action]] = ifAny(subjects)(Set.empty[Action]): held =>
+    : DBIO[Set[Action[A]]] = ifAny(subjects)(Set.empty[Action[A]]): held =>
     reaching(held)
       .filter(matching(resource))
       .map(_.role)
       .result
-      .map(meaning(resource.kind, _))
+      .map(meaning(kindOf(resource), _))
 
   /**
     * The resources of one kind over which any of some subjects may take an
     * action.
     */
-  private[server] def accessibleAt
+  private[server] def accessibleAt[A <: Action.Named[A]]
     (
       subjects: Seq[Subject],
-      kind: String,
-      action: Action,
+      kind: ResourceKind[A],
+      action: Action[A],
     )
     : DBIO[Set[Long]] = ifAny(subjects)(Set.empty[Long]): held =>
     reaching(held)
@@ -824,20 +903,23 @@ final class GrantStore
     * The actions any of some subjects may take over each resource of one kind
     * that a grant names, leaving out those they may do nothing to.
     */
-  private[server] def actionsOverOf
-    (subjects: Seq[Subject], kind: String)
-    : DBIO[Map[Long, Set[Action]]] = ifAny(subjects)(
-    Map.empty[Long, Set[Action]],
+  private[server] def actionsOverOf[A <: Action.Named[A]]
+    (
+      subjects: Seq[Subject],
+      kind: ResourceKind[A],
+    )
+    : DBIO[Map[Long, Set[Action[A]]]] = ifAny(subjects)(
+    Map.empty[Long, Set[Action[A]]],
   ): held =>
     reaching(held)
-      .filter(_.resourceKind === kind)
+      .filter(_.resourceKind === kind.name)
       .map(row => (row.resourceId, row.role))
       .result
       .map(rows =>
         rows
           .groupMap(_._1)(_._2)
           .view
-          .mapValues(meaning(kind, _))
+          .mapValues(meaning(registered(kind), _))
           .filter(_._2.nonEmpty)
           .toMap,
       )
@@ -846,13 +928,13 @@ final class GrantStore
     * Lists the grants letting their holders take an action over several
     * resources of one kind, in the caller's transaction.
     */
-  private[server] def grantedAt
+  private[server] def grantedAt[A <: Action.Named[A]]
     (
-      kind: String,
+      kind: ResourceKind[A],
       ids: Seq[Long],
-      action: Action,
+      action: Action[A],
     )
-    : DBIO[List[Grant]] = rowsAt(kind, ids)(covering(_, kind, action))
+    : DBIO[List[Grant]] = rowsAt(kind.name, ids)(covering(_, kind, action))
 
   /** The grants over some resources of one kind whose rows pass a filter. */
   private def rowsAt
@@ -869,16 +951,18 @@ final class GrantStore
       .map(_.toList.flatMap(_.toGrant))
 
   /** The actions some roles mean over resources of a kind, together. */
-  private def meaning(kind: String, roles: Iterable[String]): Set[Action] =
-    registry
-      .get(kind)
-      .fold(Set.empty[Action])(known =>
-        roles.toSet.flatMap(role => known.actionsOf(Role(role))),
-      )
+  private def meaning[A <: Action.Named[A]]
+    (
+      kind: Option[ResourceKind[A]],
+      roles: Iterable[String],
+    )
+    : Set[Action[A]] = kind.fold(Set.empty[Action[A]])(known =>
+    roles.toSet.flatMap(role => known.actionsOf(Role(role))),
+  )
 
-  /** The highest role owning resources of a registered kind. */
-  private def ownerOf(kind: String): Role =
-    val known = registry(kind)
+  /** The highest role owning a resource of a registered kind. */
+  private def ownerOf(resource: Resource[?]): Role =
+    val known = registry(resource.kind)
     known.owning.maxBy(known.rank)
 
   /** Whether a grant row's role is accepted by its resource's kind. */
@@ -894,7 +978,7 @@ final class GrantStore
     */
   private def anyKind
     (row: tables.Grants)
-    (roles: ResourceKind => Seq[Role])
+    (roles: ResourceKind[?] => Seq[Role])
     : Rep[Boolean] = registry
     .values
     .map(known =>
@@ -905,21 +989,21 @@ final class GrantStore
     .getOrElse(LiteralColumn(false))
 
   /** Whether a grant row is over a resource of a kind and lets its holder act. */
-  private def covering
+  private def covering[A <: Action.Named[A]]
     (
       row: tables.Grants,
-      kind: String,
-      action: Action,
+      kind: ResourceKind[A],
+      action: Action[A],
     )
-    : Rep[Boolean] = row.resourceKind === kind &&
+    : Rep[Boolean] = row.resourceKind === kind.name &&
     (row.role inSet
-      registry.get(kind).toSeq.flatMap(_.rolesWith(action)).map(_.name))
+      registered(kind).toSeq.flatMap(_.rolesWith(action)).map(_.name))
 
-  private def rowsOver(resource: Resource) = tables
+  private def rowsOver(resource: Resource[?]) = tables
     .grants
     .filter(matching(resource))
 
-  private def held(resource: Resource, subject: Subject) = rowsOver(resource)
+  private def held(resource: Resource[?], subject: Subject) = rowsOver(resource)
     .filter(heldBy(_, subject))
 
   private def heldBy(row: tables.Grants, subject: Subject): Rep[Boolean] =
@@ -940,8 +1024,11 @@ final class GrantStore
     .reduceOption(_ || _)
     .getOrElse(LiteralColumn(false))
 
-  private def matching(resource: Resource)(row: tables.Grants): Rep[Boolean] =
-    row.resourceKind === resource.kind && row.resourceId === resource.id
+  private def matching
+    (resource: Resource[?])
+    (row: tables.Grants)
+    : Rep[Boolean] = row.resourceKind === resource.kind &&
+    row.resourceId === resource.id
 
   /** The grants to any of the subjects. */
   private def reaching(subjects: Seq[Subject]) = tables
@@ -949,6 +1036,10 @@ final class GrantStore
     .filter(heldByAny(_, subjects))
 
 object GrantStore:
+
+  // A kind's name is a path segment wherever its sharing is served.
+  private def inKindNames(letter: Char): Boolean = letter.isLetterOrDigit ||
+    letter == '-' || letter == '_'
 
   private def subjectOrder(holder: NamedSubject): (Int, String) =
     val rank = holder.subject match
@@ -961,8 +1052,23 @@ object GrantStore:
     * Checks and indexes the kinds a store registers: groups, accounts and the
     * host's own.
     */
-  private def registry(kinds: Seq[ResourceKind]): Map[String, ResourceKind] =
+  private def registry
+    (kinds: Seq[ResourceKind[?]])
+    : Map[String, ResourceKind[?]] =
     val all = Seq(ResourceKind.Group, ResourceKind.User) ++ kinds
+    // Groups' and accounts' sharing is served beneath these, beside their
+    // other endpoints, where a kind so named would be served too.
+    kinds
+      .map(_.name)
+      .find(Set(ResourceKind.Group, ResourceKind.User).map(
+        Protocol.sharingSegment,
+      ))
+      .foreach(name =>
+        throw IllegalArgumentException(
+          s"No kind of resource may be named `$name`, where groups or " +
+            "accounts are shared.",
+        ),
+      )
     all
       .groupBy(_.name)
       .foreach((name, same) =>
@@ -972,33 +1078,27 @@ object GrantStore:
         ),
       )
     all.foreach: kind =>
-      val roles = kind.roles.map(_._1.name)
+      val roles   = kind.roles.map(_._1.name)
+      val actions = kind.named.toList.map(_.name)
       require(
-        kind.name.nonEmpty,
-        "A kind of resource has no name.",
+        kind.name.nonEmpty && kind.name.forall(GrantStore.inKindNames),
+        s"A kind of resource is named `${ kind.name }`, which is empty or " +
+          "holds more than letters, digits, hyphens and underscores.",
       )
       require(
         roles.distinct.size == roles.size,
         s"Resources of kind `${ kind.name }` name a role twice.",
       )
-      kind
-        .roles
-        .flatMap(_._2)
-        .find(action => !Action.fromCode(action.code).contains(action))
-        .foreach(action =>
+      require(
+        actions.distinct.size == actions.size,
+        s"Resources of kind `${ kind.name }` name two actions alike.",
+      )
+      actions
+        .find(name => name.isEmpty || name.exists("()*".contains(_)))
+        .foreach(name =>
           throw IllegalArgumentException(
-            s"Resources of kind `${ kind.name }` name an action that cannot " +
-              s"be read back from `${ action.code }`.",
-          ),
-        )
-      kind
-        .roles
-        .flatMap(_._2)
-        .find(action => !Action.fromCode(action.code).contains(action))
-        .foreach(action =>
-          throw IllegalArgumentException(
-            s"Resources of kind `${ kind.name }` name an action that cannot " +
-              s"be read back from `${ action.code }`.",
+            s"Resources of kind `${ kind.name }` name an action `$name`, " +
+              "which is empty or holds a parenthesis or an asterisk.",
           ),
         )
       require(
