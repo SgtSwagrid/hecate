@@ -155,6 +155,15 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   comes, `Outcome.Unreachable`. A body is sent as JSON, and a request is aborted when its stream stops unless it is
   `keepalive`.
 
+- `laminar` (`com.alecdorrington.hecate.laminar`) - the views drawn for the client: `SignIn` (signing in, creating an
+  account, a reset link, a recovery code, replacing a temporary password, and continuing as a guest from an invite link),
+  `EmailLinks` (the pages mailed links lead to) and `AuthForm`, the parts both are made of, public so that a host's own
+  forms about accounts match them. Every word is `AuthState.wording` (a public `val` for this), so the screen's phrases
+  are `Wording` members like any other. Styled with Laminar Components (`laminar-components`, from Maven Central, whose
+  source lives in Themis): a `Stylesheet` in the `hecate` cascade layer, classes beginning `hecate-`, colours from its
+  `Theme` tokens plus `AuthForm.backdrop` and `success`. Only `laminar` depends on Laminar Components: keep it that
+  way, so that a host drawing its own views never needs it.
+
 The library tells the host whom each change it makes concerns, never what changed, through the `affected:
 Affected => IO[Unit]` hook of `GroupService`, `LinkService`, `SharingService` and `AuthService` (default: tell nobody), once the
 change is committed, so that a host with a socket can tell them to read again. A change to who is in a group
@@ -202,7 +211,8 @@ it only through a release (below).
 
 - `hecateCore` and `hecateTapir` are `projectMatrix`es (JVM + JS; the JS rows are `hecateCoreJS` and `hecateTapirJS`),
   `hecateServer`, `hecateServerTapir` and `hecateSmtp` are JVM (`hecateServerTapir` depends on `hecateServer`'s tests
-  too, for `TestDb` and `Fixtures`), `hecateClient` is Scala.js, and the root project `hecate` only aggregates them and is never published.
+  too, for `TestDb` and `Fixtures`), `hecateClient` and `hecateLaminar` are Scala.js, and the root project `hecate`
+  only aggregates them and is never published.
 - Project ids are prefixed with the library's name (`hecateCore`, ...), so that a build including this one by reference
   keeps names such as `server`, `client` and `common` free for its own projects.
 - Each matrix pins `sourceDirectory` to `(ThisBuild / baseDirectory) / "<module>" / "src"`. Don't remove it: sbt 2.0.8
@@ -221,7 +231,8 @@ it only through a release (below).
 2. Publish a GitHub release of `main` tagged `v<version>`, with notes written for a user, as the earlier releases' are
    (the installation lines, then what is Changed, Added and Fixed). `publish.yml` then publishes
    `hecate-core` and `hecate-tapir` (each for the JVM and JS), `hecate-server`, `hecate-server-tapir`,
-   `hecate-smtp` and `hecate-client` to Maven Central through `sbt-ci-release`, which takes the version from the tag, and `docs.yml`
+   `hecate-smtp`, `hecate-client` and `hecate-laminar` to Maven Central through `sbt-ci-release`, which takes the
+   version from the tag, and `docs.yml`
    publishes the Scaladoc at [alecdorrington.com/hecate](https://alecdorrington.com/hecate/).
 3. Once Maven Central serves the new version, bump it in each project using Hecate, by pull request there. Their
    Scala Steward would otherwise propose it on its next weekly run. A version that breaks callers needs their code
