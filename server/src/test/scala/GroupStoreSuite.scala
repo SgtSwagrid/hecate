@@ -203,11 +203,12 @@ class GroupStoreSuite extends CatsEffectSuite:
           team.id,
           Invitee.User("Employee"),
         )
-        // Inviting the same user twice makes one invitation.
+        // Inviting the same user twice makes one invitation, whatever the
+        // whitespace around the name.
         _ <- groups.invite(
           owner.id,
           team.id,
-          Invitee.User("employee"),
+          Invitee.User(" employee\n"),
         )
         unknown <- refusal(groups.invite(
           owner.id,
@@ -330,12 +331,20 @@ class GroupStoreSuite extends CatsEffectSuite:
         _      <- enrol(groups, owner, team.id, bob)
         before <- groups.mayAddress(owner.id, Subject.User(bob.id))
         _      <- groups.remove(bob.id, team.id, Subject.User(bob.id))
-        // Leaving a group one is not in changes nothing.
+        // Leaving a group one is not in changes nothing, and reads alike
+        // whether the group exists or not.
         _ <- groups.remove(
           other.id,
           team.id,
           Subject.User(other.id),
         )
+        _ <- groups.remove(other.id, 9999L, Subject.User(other.id))
+        // A member takes nobody else out.
+        barred <- refusal(groups.remove(
+          alice.id,
+          team.id,
+          Subject.User(owner.id),
+        ))
         joined  <- groups.memberships(bob.id)
         reached <- groups.enclosing(bob.id)
         seen    <- groups.memberships(alice.id)
@@ -344,6 +353,10 @@ class GroupStoreSuite extends CatsEffectSuite:
         view    <- groups.managed(owner.id).map(_.head)
       yield
         assertEquals((before, after), (true, false))
+        assertEquals(
+          barred,
+          Some("That group doesn't exist."),
+        )
         assertEquals(joined, List.empty)
         assertEquals(reached, List.empty)
         assertEquals(

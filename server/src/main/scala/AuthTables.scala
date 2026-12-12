@@ -5,7 +5,9 @@ import com.alecdorrington.hecate.model.{
   Access, Grant, Group, LinkTarget, Resource, Subject, User,
 }
 import java.util.Locale
-import slick.jdbc.{JdbcCapabilities, JdbcProfile, MySQLProfile}
+import slick.jdbc.{
+  H2Profile, JdbcCapabilities, JdbcProfile, MySQLProfile, PostgresProfile,
+}
 import slick.jdbc.meta.MTable
 
 /**
@@ -406,7 +408,8 @@ final class AuthTables
     *   - Memberships and invitations named a user alone, by `user_id`, and
     *     groups' were kept apart, in `group_member_groups` and
     *     `group_group_invitations`: each table is made again with a member's or
-    *     invitee's kind, and every row carried into it.
+    *     invitee's kind, and every row carried into it, users' invitations
+    *     keeping their identifiers.
     *   - Groups nested inside another, by the `parent_id` of [[Groups]], are
     *     made members of it instead, and the column dropped.
     */
@@ -499,32 +502,48 @@ final class AuthTables
   /**
     * Makes the invitations table again with its invitees' kinds, if it names
     * users alone, and carries every invitation over into it, groups' too, in
-    * the order they were sent. Invitations are numbered afresh.
+    * the order they were sent. Users' invitations keep their identifiers.
     */
   private def rebuildInvitations: DBIO[Unit] =
+    // Users' invitations keep their identifiers, which hosts and clients may
+    // hold; groups' were never released, and are numbered after them.
     def carry
       (
-        rows: Seq[(Long, Long, Long)],
+        rows: Seq[(Long, Long, Long, Long)],
         kind: String,
+        keep: Boolean,
       ) =
       for
         stored <- invitations
           .map(row => (row.groupId, row.inviteeKind, row.inviteeId))
           .result
         fresh = rows
-          .filterNot((group, invitee, _) =>
+          .filterNot((_, group, invitee, _) =>
             stored.contains((group, kind, invitee)),
           )
-          .distinctBy((group, invitee, _) => (group, invitee))
-        _ <- invitations ++= fresh.map((group, invitee, inviter) =>
-          InvitationRow(0, group, kind, invitee, inviter),
-        )
+          .distinctBy((_, group, invitee, _) => (group, invitee))
+          .map((id, group, invitee, inviter) =>
+            InvitationRow(
+              if keep then id else 0,
+              group,
+              kind,
+              invitee,
+              inviter,
+            ),
+          )
+        _ <-
+          if keep then
+            invitations.forceInsertAll(fresh) >>
+              restartIdentity(invitations.baseTableRow.tableName)
+          else invitations ++= fresh
       yield ()
     def sent(earlier: String, invitee: String) = sql"SELECT #${ q(
-        "group_id",
-      ) }, #${ q(invitee) }, #${ q("inviter_id") } FROM #${ q(
-        earlier,
-      ) } ORDER BY #${ q("id") }".as[(Long, Long, Long)]
+        "id",
+      ) }, #${ q("group_id") }, #${ q(invitee) }, #${ q(
+        "inviter_id",
+      ) } FROM #${ q(earlier) } ORDER BY #${ q("id") }".as[
+      (Long, Long, Long, Long),
+    ]
     for
       _ <- rebuild(
         invitations,
@@ -533,14 +552,41 @@ final class AuthTables
           "group_invitations_group",
           "group_invitations_user",
         ),
-        earlier => sent(earlier, "user_id").flatMap(carry(_, Subject.userKind)),
+        earlier =>
+          sent(earlier, "user_id").flatMap(carry(_, Subject.userKind, true)),
       )
       _ <- carryFrom(
         s"${ prefix }group_group_invitations",
         earlier =>
-          sent(earlier, "invitee_id").flatMap(carry(_, Subject.groupKind)),
+          sent(earlier, "invitee_id").flatMap(
+            carry(_, Subject.groupKind, false),
+          ),
       )
     yield ()
+
+  /**
+    * Moves a table's generated `id` past the largest stored, after rows were
+    * written with their own: Postgres and H2 would hand those out again, while
+    * MySQL and SQLite move past them themselves.
+    */
+  private def restartIdentity(table: String): DBIO[Unit] = sql"SELECT MAX(#${ q(
+      "id",
+    ) }) FROM #${ q(table) }"
+    .as[Option[Long]]
+    .head
+    .flatMap(largest =>
+      val next = largest.getOrElse(0L) + 1
+      profile match
+        case _: PostgresProfile =>
+          val quoted = q(table).replace("'", "''")
+          sql"SELECT setval(pg_get_serial_sequence('#$quoted', 'id'), #$next, false)"
+            .as[Long]
+            .map(_ => ())
+        case _: H2Profile => sqlu"ALTER TABLE #${ q(table) } ALTER COLUMN #${ q(
+              "id",
+            ) } RESTART WITH #$next".map(_ => ())
+        case _ => DBIO.unit,
+    )
 
   /**
     * Makes a table again if it still has a column of its earlier shape: its

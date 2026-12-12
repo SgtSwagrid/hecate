@@ -19,12 +19,12 @@ import slick.dbio.DBIO
   * that and the group itself, and [[Access.Own]] to delete it and choose who
   * manages it, which [[SharingService]] does as for any resource. Its creator
   * first holds `Own`. Below the level an action needs, a group is reported
-  * missing. Its direct members see it, its owners and one another, but only its
-  * managers see who is invited or asking to join. Nobody joins without both
-  * their own and a manager's agreement: by accepting an invitation, by having a
-  * request admitted, or by following an invite link. A request may only be made
-  * of a group the asker can see, a public one or one within a group they are a
-  * member of; any other is reported as missing.
+  * missing. Its direct members see it, its owners, one another and its member
+  * groups, by name, but only its managers see who is invited or asking to join.
+  * Nobody joins without both their own and a manager's agreement: by accepting
+  * an invitation, by having a request admitted, or by following an invite link.
+  * A request may only be made of a group the asker can see, a public one or one
+  * within a group they are a member of; any other is reported as missing.
   *
   * A group may be a member of other groups, which is all that puts one group
   * inside another: invited by someone who may change the group it would join,
@@ -831,7 +831,9 @@ final class GroupStore
             case Invitee.Group(id) => lockEnclosing(group, id)
           _     <- ensureLevel(held, user, group, Access.Edit)
           named <- invitee match
-            case Invitee.User(username) => tables
+            case Invitee.User(typed) =>
+              val username = typed.trim
+              tables
                 .users
                 .filter(_.usernameKey === Username.key(username))
                 .result
@@ -1279,8 +1281,19 @@ final class GroupStore
         subjects <- subjectsAt(user)
         doomed   <- doomedAt(subjects, group)
         edges    <- edgesAt(doomed)
-      yield (doomed ++ edges.flatMap((outer, member) => Seq(outer, member)))
-        .distinct
+        // Groups that invited a doomed one lose an invitee.
+        inviting <- ifAny(doomed)(Seq.empty[Long])(gone =>
+          tables
+            .invitations
+            .filter(row =>
+              row.inviteeKind === Subject.groupKind &&
+              (row.inviteeId inSet gone),
+            )
+            .map(_.groupId)
+            .result,
+        )
+      yield (doomed ++ inviting ++
+        edges.flatMap((outer, member) => Seq(outer, member))).distinct
 
   /**
     * Whom a change to how a user is shown, such as their name, concerns, as far
@@ -1321,8 +1334,8 @@ final class GroupStore
     * request to join, for whoever may change the group, or may agree for the
     * one removed (see [[consentsFor]]): a user leaving, someone who may change
     * their account, or someone who may change the group removed. Does nothing
-    * if it is neither a member, invited nor asking. To anyone else, the group
-    * is missing.
+    * if it is neither a member, invited nor asking, or the group is missing. To
+    * anyone else, the group is missing.
     *
     * @param user
     *   The identifier of someone who may change the group, or may agree for the
@@ -1338,22 +1351,24 @@ final class GroupStore
     val inner = member match
       case Subject.Group(id) => Seq(id)
       case _                 => Seq.empty
-    holding((group +: inner).distinct): held =>
-      for
-        _ <- required(
-          held.find(_.id == group),
-          AuthRefusal.GroupMissing,
-        )
-        managing <- levelAt(user, group).map(_.exists(_.includes(Access.Edit)))
-        agreed   <-
-          if managing then DBIO.successful(true) else consentsFor(user, member)
-        _ <- refuseUnless(agreed, AuthRefusal.GroupMissing)
-        _ <- memberRow(group, member).delete
-        _ <- invitationTo(group, member).delete
-        _ <- member match
-          case Subject.User(id) => requestFrom(group, id).delete
-          case _                => DBIO.successful(0)
-      yield ()
+    // Whoever may agree for the one removed is answered alike whether the group
+    // exists or not, so that removing oneself cannot probe for groups.
+    untangled(
+      holding((group +: inner).distinct): _ =>
+        for
+          managing <-
+            levelAt(user, group).map(_.exists(_.includes(Access.Edit)))
+          agreed <-
+            if managing then DBIO.successful(true)
+            else consentsFor(user, member)
+          _ <- refuseUnless(agreed, AuthRefusal.GroupMissing)
+          _ <- memberRow(group, member).delete
+          _ <- invitationTo(group, member).delete
+          _ <- member match
+            case Subject.User(id) => requestFrom(group, id).delete
+            case _                => DBIO.successful(0)
+        yield (),
+    )
 
   /**
     * Locks, in ascending order, the resources the given groups own that are not

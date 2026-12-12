@@ -96,9 +96,9 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   `ManagingSelf`. A group is never granted anything over an account, nor owns one at creation
   (`SubjectMissing`), as each member would manage it. While managed, `AccountStore.deleteOwn` refuses the
   user (`AccountManaged`). `AccountService.deleteUnless` lets a host object to a manager's deletion, read under
-  the account's row lock before anything is written (`AccountStore.deleting`). Consent to join a
-  group may be given by whoever may change the person's account (`GroupStore.consentsFor`: `accept`,
-  `decline`, and `offer`, so inviting an account one manages joins it). Every account change locks the
+  the account's row lock before anything is written (`AccountStore.deleting`). Consent to join or
+  leave a group may be given by whoever may change the person's account (`GroupStore.consentsFor`:
+  `accept`, `decline`, `remove`, and `offer`, so inviting an account one manages joins it). Every account change locks the
   user's row first, the lock `GroupStore.named` takes for kind `user`. Creating accounts needs a group
   the caller may change, is refused to guests (`GuestAccount`) and past `AuthPolicy.accountsPerHour`
   (`AccountsCreatedRecently`, counted in memory only once the names are free, so that a corrected request

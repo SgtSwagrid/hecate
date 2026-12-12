@@ -477,6 +477,8 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         pending <- groups.invitations(ada.id)
         // Whoever may change the account takes it out of a group, too.
         barred <- groupService.remove(stranger, club.id, Subject.User(ada.id))
+        // Seeing the account is not enough to take it out.
+        viewed <- groupService.remove(viewer, club.id, Subject.User(ada.id))
         out    <- groupService.remove(coach, club.id, Subject.User(ada.id))
         left   <- groups.memberships(ada.id)
       yield
@@ -506,6 +508,7 @@ class ManagedAccountsSuite extends CatsEffectSuite:
         )
         assertEquals(pending, List.empty)
         assertEquals(barred, Left(AuthRefusal.GroupMissing))
+        assertEquals(viewed, Left(AuthRefusal.GroupMissing))
         assertEquals(out, Right(()))
         assertEquals(
           left.map(_.group.name).toSet,

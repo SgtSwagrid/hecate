@@ -42,7 +42,7 @@ final class AuthTablesSuite extends CatsEffectSuite:
           _ <- db.run(DBIO.seq(
             earlierShape,
             sqlu"""INSERT INTO "group_members" VALUES (#$company, 7), (#$dept, 8)""",
-            sqlu"""INSERT INTO "group_invitations" ("group_id", "user_id", "inviter_id") VALUES (#$team, 9, 7)""",
+            sqlu"""INSERT INTO "group_invitations" ("id", "group_id", "user_id", "inviter_id") VALUES (5, #$team, 9, 7)""",
             sqlu"""INSERT INTO "group_member_groups" VALUES (#$dept, #$team)""",
             sqlu"""INSERT INTO "group_group_invitations" ("group_id", "invitee_id", "inviter_id") VALUES (#$company, #$team, 7)""",
             sqlu"""UPDATE "user_groups" SET "parent_id" = #$company WHERE "id" = #$dept""",
@@ -58,6 +58,13 @@ final class AuthTablesSuite extends CatsEffectSuite:
                 (row.groupId, row.inviteeKind, row.inviteeId, row.inviterId),
               )
               .result,
+          )
+          ids <- db.run(
+            tables.invitations.map(row => (row.inviteeKind, row.id)).result,
+          )
+          fresh <- db.run(
+            tables.invitations.returning(tables.invitations.map(_.id)) +=
+              InvitationRow(0, company, "user", 8, 7),
           )
           names   <- db.run(tableNames)
           columns <- db.run(columnsOf("user_groups"))
@@ -80,6 +87,10 @@ final class AuthTablesSuite extends CatsEffectSuite:
             ),
           )
           assertEquals(invited.size, 2)
+          // A user's invitation keeps its identifier, and none is handed out
+          // again.
+          assertEquals(ids.toMap.get("user"), Some(5L))
+          assert(ids.forall(_._2 < fresh), (ids, fresh))
           List(
             "group_member_groups",
             "group_group_invitations",

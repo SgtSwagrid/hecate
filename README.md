@@ -96,7 +96,8 @@ rather than anything a request carries.
 each upgrade recognises the old shape from the database's metadata and leaves a table already
 upgraded alone. An upgrade may rename or rebuild the library's own tables, so stop every
 instance running the earlier version before starting the new one, and update any SQL or views
-of your own that read them. The release notes name each upgrade.
+of your own that read them. The release notes name each upgrade. On SQLite, upgrades that drop a
+column need SQLite 3.35 or later.
 
 The stores expect `READ COMMITTED` or stricter, and use `SELECT … FOR UPDATE` where the
 profile has it, to serialise the changes that no table constraint can (see *Groups* below).
@@ -779,7 +780,6 @@ ask again who is signed in whenever one is refused.
 | `POST`   | `/api/groups/{group}/invite-link`       | Replace a group's invite link.            |
 | `DELETE` | `/api/groups/{group}/invite-link`       | Turn off a group's invite link.           |
 | `POST`   | `/api/groups/{group}/invitations`       | Invite a user or a group.                 |
-| `DELETE` | `/api/groups/{group}/member-groups/{member}` | End a group's membership of another, or its invitation. |
 | `PUT`    | `/api/groups/{group}/members/{member}`  | Admit someone who asked to join.          |
 | `DELETE` | `/api/groups/{group}/members/{kind}/{id}` | Remove a member, leave, or cancel or decline. |
 | `PUT`    | `/api/groups/{group}/membership`        | Join a group you manage.                  |
