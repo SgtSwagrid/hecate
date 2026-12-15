@@ -17,7 +17,7 @@ object Dependencies:
     val munitCatsEffect   = "2.2.1"
     val sttpClient        = "3.11.0"
     val angusMail         = "2.0.5"
-    val greenMail         = "2.1.15"
+    val greenMail         = "2.1.18"
 
   lazy val tapir = libraryDependencies ++= Seq(
     "com.softwaremill.sttp.tapir" %% "tapir-core"       % V.tapir,
