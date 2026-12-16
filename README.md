@@ -826,6 +826,16 @@ first; `claim(username, password)` keeps a guest's account. Offer the first only
 own, with a command for each power over them; an account's managers are a `SharingState` of the
 kind `ResourceKind.User`, without a link (`linked = false`).
 
+`AccountsState.suggestPassword()` suggests a password to set for an account, or to create one
+with, so that a manager need not make one up: groups of four characters joined by hyphens
+(`k7mq-x2hd-9fpw`), easy to read out and to type, from 31 lower-case letters and digits with no
+look-alikes (no `i`, `l`, `o`, `0` or `1`), drawn without bias from the browser's
+`crypto.getRandomValues`. It is three groups, about 59 bits, or as many more as the server's
+minimum length needs, and `None` only until `AuthState.rules` are read. A form of your own that
+offers to generate a password, as when registering, calls `AccountsState.suggestedPassword(rules)`
+with the rules it has read. Both are `SuggestedPassword` of `hecate-core`, which takes its random
+bytes from whoever calls it; the server generates the passwords it makes up with it too.
+
 Three more are made by a view for what it shows, and start every request through its own bindings:
 `SharingState(auth, kind, id, reloads)`, one resource's grants and link as its owner sees and
 changes them; `InviteLinks(auth, groups)`, which shows where a link leads and follows it; and

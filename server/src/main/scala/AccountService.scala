@@ -9,7 +9,7 @@ import com.alecdorrington.hecate.api.Protocol
 import com.alecdorrington.hecate.model.{
   AccountCreation, Action, AuthRefusal, CreatedAccount, Gated, Grant,
   ManagedAccount, NamedSubject, Password, PasswordSet, Permitted, Resource,
-  ResourceKind, Role, Subject, User, UsernameChange,
+  ResourceKind, Role, Subject, SuggestedPassword, User, UsernameChange,
 }
 import java.security.SecureRandom
 import scala.util.{Failure, Success}
@@ -695,8 +695,6 @@ object AccountService:
 
   private val random = SecureRandom()
 
-  private val alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
-
   /** The number of passwords hashed at once while creating accounts. */
   private val hashers = math.max(
     1,
@@ -704,14 +702,10 @@ object AccountService:
   )
 
   /**
-    * Generates a password of groups of four characters with no look-alikes,
-    * joined by hyphens, at least three groups (about 59 bits) and at least as
-    * long as the policy asks.
+    * Generates a password as [[SuggestedPassword]] makes them, at least as long
+    * as the policy asks.
     */
-  private def generate(least: Int): IO[String] = IO:
-    val groups = math.max(3, (least + 5) / 5)
-    List
-      .fill(groups)(
-        List.fill(4)(alphabet(random.nextInt(alphabet.length))).mkString,
-      )
-      .mkString("-")
+  private def generate(least: Int): IO[String] = IO(SuggestedPassword.from(
+    Iterator.continually(random.nextInt(256)),
+    least,
+  ))
