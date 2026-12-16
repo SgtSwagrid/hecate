@@ -3,8 +3,9 @@ package client
 
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
-  AccountCreation, Action, CreatedAccount, ManagedAccount, NamedSubject,
-  Password, PasswordSet, Permitted, UsernameChange,
+  AccountCreation, Action, AuthRules, CreatedAccount, ManagedAccount,
+  NamedSubject, Password, PasswordSet, Permitted, SuggestedPassword,
+  UsernameChange,
 }
 import com.raquo.laminar.api.L.*
 import io.circe.Decoder
@@ -42,6 +43,9 @@ final class AccountsState
   private val pendingVar: Var[Boolean] = Var(false)
 
   private val refreshes = new EventBus[Unit]
+
+  // Kept read, so that a suggestion can be made for the rules as they stand.
+  private val rules = auth.rules.observe
 
   /** The accounts the signed-in user manages, by username. */
   val managed: Signal[List[ManagedAccount]] =
@@ -142,6 +146,20 @@ final class AccountsState
       body = Password(password),
     ),
   )(_ => set())
+
+  /**
+    * Suggests a password to [[setPassword set]] for an account, or to
+    * [[create]] one with: random, easy to read out and to type, and long enough
+    * for the server's rules (see [[AccountsState.suggestedPassword]]). Its user
+    * must replace it before signing in, as any password someone else set.
+    *
+    * @return
+    *   A password made afresh each time, or `None` until the server's rules are
+    *   read, as [[AuthState.rules]] tells.
+    */
+  def suggestPassword(): Option[String] = rules
+    .now()
+    .map(AccountsState.suggestedPassword)
 
   /**
     * Suspends an account, or lifts its suspension.
@@ -245,6 +263,24 @@ final class AccountsState
       refresh()
 
 object AccountsState:
+
+  /**
+    * Suggests a password the server's rules accept, drawn from the browser's
+    * cryptographic randomness: groups of four letters and digits, none mistaken
+    * for another, joined by hyphens, as [[SuggestedPassword]] makes them. The
+    * shortest is three groups, about 59 bits. Any form may offer one, as one
+    * choosing a password for a new account.
+    *
+    * @param rules
+    *   The server's rules, as [[AuthState.rules]] reads them.
+    *
+    * @return
+    *   A password made afresh each time, at least as long as the rules ask.
+    */
+  def suggestedPassword(rules: AuthRules): String = SuggestedPassword.from(
+    Randomness.bytes,
+    rules.minPasswordLength,
+  )
 
   /**
     * A command refused.
