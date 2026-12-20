@@ -213,7 +213,7 @@ for full stack websites built on Slick, Cats Effect and Laminar, and optionally 
   text and its translations live here: one object per language in `laminar/i18n` (overriding every member, or a layer's
   differences, as `LatinAmericanSpanish` over `Spanish`), keyed by Megalingual's `Language` in `SignInWording.localised`,
   which reads any other language in its nearest. A new phrase is a member there and a translation in every language.
-  Styled with Laminar Components (`laminar-components`, from Maven Central): a `Stylesheet` in the `hecate` cascade
+  Styled with Laminar Components (`laminar-components`, built from source, *Build* below): a `Stylesheet` in the `hecate` cascade
   layer, classes beginning `hecate-`, colours from its
   `Theme` tokens plus `AuthForm.backdrop` and `success`. Only `laminar` depends on Laminar Components: keep it that
   way, so that a host drawing its own views never needs it.
@@ -258,8 +258,9 @@ is synced into it from [Scala Library Config](https://github.com/SgtSwagrid/scal
 `build.sbt`, `release.sbt`, `project/Dependencies.scala`, `project/plugins-scalajs.sbt`, `README.md`, this file and the
 sources belong to the library.
 
-Other projects use Hecate as a dependency from Maven Central, never from source, so a change one of them needs reaches
-it only through a release (below).
+Other projects build Hecate from source, at the commit of `main` their own `project/sources.properties` pins
+(`Sources`, below), so a change one of them needs reaches it once it is on `main` here and their pin is moved there. A
+release is only needed to publish it.
 
 ### Build
 
@@ -273,6 +274,13 @@ it only through a release (below).
   resolves a matrix's sources against the working directory, which is not this build's when another includes it,
   and the library then compiles to an empty JAR without a single error of its own.
 - Nothing here should assume a host, a database or a JDBC profile.
+- Laminar Components and Megalingual, my own libraries, are not taken from Maven Central but built from source, by
+  reference (`Dependencies.laminarComponents`, `megalingual`, each a `ProjectRef` given to `dependsOn`), at the commits
+  `project/sources.properties` pins (`project/Sources.scala`, synced from Scala Config; `sbt bumpSources` moves every
+  pin to its repository's newest commit, and `file:../megalingual` pins a checkout). Only the file of the build sbt was
+  started in is read, so a build including this one pins these two itself. Third-party dependencies stay on Maven
+  Central. `hecate-laminar`'s POM names whichever versions the pinned commits build, so before a release each pin must
+  be the commit of a release (`makePom` refuses otherwise).
 - Versions come from git tags (`sbt-ci-release`); publishing a GitHub release publishes to Maven Central (*Releases*
   below).
 
@@ -288,9 +296,9 @@ it only through a release (below).
    `hecate-smtp`, `hecate-client` and `hecate-laminar` to Maven Central through `sbt-ci-release`, which takes the
    version from the tag, and `docs.yml`
    publishes the Scaladoc at [alecdorrington.com/hecate](https://alecdorrington.com/hecate/).
-3. Once Maven Central serves the new version, bump it in each project using Hecate, by pull request there. Their
-   Scala Steward would otherwise propose it on its next weekly run. A version that breaks callers needs their code
-   changed too.
+3. Projects using Hecate build it from source, so each takes the change by moving its pin of this repository
+   (`project/sources.properties` there) to a commit of `main`, by pull request there. Scala Steward does not move
+   pins. A change that breaks callers needs their code changed too.
 
 ## Instructions
 
