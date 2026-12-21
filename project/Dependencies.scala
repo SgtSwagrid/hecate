@@ -15,7 +15,7 @@ object Dependencies:
     val laminarComponents = "0.1.0"
     val megalingual       = "0.9.0"
     val munitCatsEffect   = "2.2.1"
-    val sttpClient        = "3.11.0"
+    val sttpClient        = "3.11.1"
     val angusMail         = "2.0.5"
     val greenMail         = "2.1.18"
 
