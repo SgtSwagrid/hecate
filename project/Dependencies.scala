@@ -19,8 +19,8 @@ object Dependencies:
 
     // My own libraries, each built from source at this commit of its repository
     // (see `Sources`). Before a release, each must be the commit of a release.
-    val laminarComponents = "604fb2566825877ad4a93d442351010b3e0d8308"
-    val megalingual       = "113f321c855535b7c729d62081c2648e2267c31b"
+    val laminarComponents = "f6c1deca16f337dadba456f6738a1897956cd90e"
+    val megalingual       = "3a783506184a2ec01ce114e1d815021cbbfd5e1a"
 
   lazy val tapir = libraryDependencies ++= Seq(
     "com.softwaremill.sttp.tapir" %% "tapir-core"       % V.tapir,
