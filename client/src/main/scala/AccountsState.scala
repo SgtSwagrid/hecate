@@ -4,7 +4,7 @@ package client
 import com.alecdorrington.hecate.i18n.Wording
 import com.alecdorrington.hecate.model.{
   AccountCreation, Action, CreatedAccount, ManagedAccount, NamedSubject,
-  Password, PasswordSet, Permitted, UsernameChange,
+  Password, PasswordSet, Permitted, SuggestedPassword, UsernameChange,
 }
 import com.raquo.laminar.api.L.*
 import io.circe.Decoder
@@ -42,6 +42,9 @@ final class AccountsState
   private val pendingVar: Var[Boolean] = Var(false)
 
   private val refreshes = new EventBus[Unit]
+
+  // Kept read, so that a suggestion can be made for the rules as they stand.
+  private val rules = auth.rules.observe
 
   /** The accounts the signed-in user manages, by username. */
   val managed: Signal[List[ManagedAccount]] =
@@ -142,6 +145,26 @@ final class AccountsState
       body = Password(password),
     ),
   )(_ => set())
+
+  /**
+    * Suggests a password to [[setPassword set]] for an account, or to
+    * [[create]] one with: random, easy to read out and to type, and long enough
+    * for the server's rules, as [[SuggestedPassword]] makes them from the
+    * browser's [[Randomness]]. Its user must replace it before signing in, as
+    * any password someone else set.
+    *
+    * @return
+    *   A password made afresh each time, or `None` until the server's rules are
+    *   read, as [[AuthState.rules]] tells.
+    */
+  def suggestPassword(): Option[String] = rules
+    .now()
+    .map(rules =>
+      SuggestedPassword.from(
+        Randomness.bytes,
+        rules.minPasswordLength,
+      ),
+    )
 
   /**
     * Suspends an account, or lifts its suspension.
