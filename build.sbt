@@ -105,15 +105,17 @@ lazy val hecateClient = project
 // its own never needs them.
 lazy val hecateLaminar = project
   .in(file("laminar"))
-  .dependsOn(hecateClient)
+  .dependsOn(
+    hecateClient,
+    Dependencies.laminarComponents,
+    Dependencies.megalingual,
+  )
   .enablePlugins(ScalaJSPlugin)
   .settings(
     name          := "hecate-laminar",
     packagePrefix := s"$projectRoot.laminar",
     Dependencies.scalajs,
     Dependencies.laminar,
-    Dependencies.laminarComponents,
-    Dependencies.megalingual,
     Dependencies.munitCatsEffect,
   )
 

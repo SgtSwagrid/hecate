@@ -2,11 +2,10 @@ package com.alecdorrington.hecate
 package laminar
 
 import com.alecdorrington.hecate.client.AuthState
-import com.alecdorrington.laminarcomponents.{
-  FieldText, Stylesheet, Theme, Visible,
-}
-import com.alecdorrington.laminarcomponents.Css.rule
-import com.alecdorrington.laminarcomponents.CssProps.{
+import com.alecdorrington.laminarcomponents.{FieldText, Theme, Visible}
+import com.alecdorrington.laminarcss.{CssVariable, Stylesheet}
+import com.alecdorrington.laminarcss.Css.rule
+import com.alecdorrington.laminarcss.CssProps.{
   inset, insetInlineEnd, marginInlineEnd,
 }
 import com.raquo.laminar.api.L.*
@@ -29,10 +28,10 @@ import com.raquo.laminar.api.L.*
 object AuthForm:
 
   /** The colour behind the card, `--hecate-backdrop`. */
-  val backdrop: Theme.Token = Theme.Token("--hecate-backdrop", "#f4f5f7")
+  val backdrop: CssVariable = CssVariable("--hecate-backdrop", "#f4f5f7")
 
   /** The colour of a notice that something worked, `--hecate-success`. */
-  val success: Theme.Token = Theme.Token("--hecate-success", "#067647")
+  val success: CssVariable = CssVariable("--hecate-success", "#067647")
 
   /**
     * Draws the card a form is drawn on, covering the page: a form, so that
