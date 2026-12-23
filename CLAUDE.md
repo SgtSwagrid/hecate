@@ -258,9 +258,9 @@ is synced into it from [Scala Library Config](https://github.com/SgtSwagrid/scal
 `build.sbt`, `release.sbt`, `project/Dependencies.scala`, `project/plugins-scalajs.sbt`, `README.md`, this file and the
 sources belong to the library.
 
-Other projects build Hecate from source, at the commit of `main` their own `project/sources.properties` pins
-(`Sources`, below), so a change one of them needs reaches it once it is on `main` here and their pin is moved there. A
-release is only needed to publish it.
+Other projects build Hecate from source, at the commit of `main` their own build names (`Sources`, below), so a
+change one of them needs reaches it once it is on `main` here and their commit is moved there. A release is only
+needed to publish it.
 
 ### Build
 
@@ -276,11 +276,11 @@ release is only needed to publish it.
 - Nothing here should assume a host, a database or a JDBC profile.
 - Laminar Components and Megalingual, my own libraries, are not taken from Maven Central but built from source, by
   reference (`Dependencies.laminarComponents`, `megalingual`, each a `ProjectRef` given to `dependsOn`), at the commits
-  `project/sources.properties` pins (`project/Sources.scala`, synced from Scala Config; `sbt bumpSources` moves every
-  pin to its repository's newest commit, and `file:../megalingual` pins a checkout). Only the file of the build sbt was
-  started in is read, so a build including this one pins these two itself. Third-party dependencies stay on Maven
-  Central. `hecate-laminar`'s POM names whichever versions the pinned commits build, so before a release each pin must
-  be the commit of a release (`makePom` refuses otherwise).
+  `Dependencies.V` gives (`project/Sources.scala`, synced from Scala Config; `sbt -Dsources.SgtSwagrid/megalingual=../megalingual`
+  builds a checkout instead). A build including this one that depends on either too must name the same commit of it, or
+  sbt refuses to load the two together (`Overlapping output directories`), so such a commit is moved here before it is
+  moved there. Third-party dependencies stay on Maven Central. `hecate-laminar`'s POM names whichever versions those
+  commits build, so before a release each must be the commit of a release (`makePom` refuses otherwise).
 - Versions come from git tags (`sbt-ci-release`); publishing a GitHub release publishes to Maven Central (*Releases*
   below).
 
@@ -296,9 +296,10 @@ release is only needed to publish it.
    `hecate-smtp`, `hecate-client` and `hecate-laminar` to Maven Central through `sbt-ci-release`, which takes the
    version from the tag, and `docs.yml`
    publishes the Scaladoc at [alecdorrington.com/hecate](https://alecdorrington.com/hecate/).
-3. Projects using Hecate build it from source, so each takes the change by moving its pin of this repository
-   (`project/sources.properties` there) to a commit of `main`, by pull request there. Scala Steward does not move
-   pins. A change that breaks callers needs their code changed too.
+3. Projects using Hecate build it from source, so each takes the change by moving the commit of this repository
+   its build names to a commit of `main`, by pull request there, with the commits of Laminar Components and Megalingual
+   it names itself moved to those given here. Scala Steward does not move commits. A change that breaks callers needs
+   their code changed too.
 
 ## Instructions
 

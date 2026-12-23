@@ -17,6 +17,11 @@ object Dependencies:
     val angusMail       = "2.0.5"
     val greenMail       = "2.1.18"
 
+    // My own libraries, each built from source at this commit of its repository
+    // (see `Sources`). Before a release, each must be the commit of a release.
+    val laminarComponents = "604fb2566825877ad4a93d442351010b3e0d8308"
+    val megalingual       = "113f321c855535b7c729d62081c2648e2267c31b"
+
   lazy val tapir = libraryDependencies ++= Seq(
     "com.softwaremill.sttp.tapir" %% "tapir-core"       % V.tapir,
     "com.softwaremill.sttp.tapir" %% "tapir-json-circe" % V.tapir,
@@ -51,17 +56,18 @@ object Dependencies:
   lazy val laminar = libraryDependencies ++=
     Seq("com.raquo" %% "laminar" % V.laminar)
 
-  // My own libraries are built from source, at the commits which
-  // `project/sources.properties` pins.
+  // My own libraries are built from source, at the commits given in `V`.
 
   lazy val laminarComponents: ProjectRef = Sources.project(
     "SgtSwagrid/laminar-components",
+    V.laminarComponents,
     "laminar-components",
   )
 
   /** Megalingual's core, as built for JavaScript. */
   lazy val megalingual: ProjectRef = Sources.project(
     "SgtSwagrid/megalingual",
+    V.megalingual,
     "megalingualJS",
   )
 
