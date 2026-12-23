@@ -50,18 +50,6 @@ object SuggestedPassword:
   )
 
   /**
-    * Measures a suggestion.
-    *
-    * @param minLength
-    *   The fewest characters the password may have, hyphens included.
-    *
-    * @return
-    *   The number of characters of a suggestion, hyphens included, never fewer
-    *   than `minLength`.
-    */
-  def length(minLength: Int): Int = groups(minLength) * (groupLength + 1) - 1
-
-  /**
     * Draws characters of the [[alphabet]], each as likely as any other, by
     * rejection sampling: a byte that would favour some characters is passed
     * over, so about one byte in thirty-two is.
@@ -92,7 +80,7 @@ object SuggestedPassword:
     *   The fewest characters the password may have, hyphens included.
     *
     * @return
-    *   A password of [[groups]] groups, so of [[length]] characters.
+    *   A password of [[groups]] groups, never shorter than `minLength`.
     */
   def from(bytes: Iterator[Int], minLength: Int = 0): String =
     val drawn = characters(bytes).take(groups(minLength) * groupLength).toList

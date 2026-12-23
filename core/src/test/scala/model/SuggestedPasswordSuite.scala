@@ -15,7 +15,6 @@ class SuggestedPasswordSuite extends FunSuite:
       SuggestedPassword.from(everyByte),
       "abcd-efgh-jkmn",
     )
-    assertEquals(SuggestedPassword.length(0), 14)
 
   test("the alphabet holds no look-alikes, and nothing twice"):
     assertEquals(SuggestedPassword.alphabet.length, 31)
@@ -38,10 +37,6 @@ class SuggestedPasswordSuite extends FunSuite:
       val groups   = password.split('-').toList
       assert(password.length >= minLength, password)
       assertEquals(
-        password.length,
-        SuggestedPassword.length(minLength),
-      )
-      assertEquals(
         groups.size,
         SuggestedPassword.groups(minLength),
       )
@@ -63,7 +58,6 @@ class SuggestedPasswordSuite extends FunSuite:
       SuggestedPassword.groups(Int.MinValue),
       3,
     )
-    assert(SuggestedPassword.length(Int.MaxValue - 8) >= Int.MaxValue - 8)
 
   test("every character is as likely as any other, given every byte once"):
     val drawn = SuggestedPassword.characters(Iterator.range(0, 256)).toList

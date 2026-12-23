@@ -832,9 +832,10 @@ with, so that a manager need not make one up: groups of four characters joined b
 look-alikes (no `i`, `l`, `o`, `0` or `1`), drawn without bias from the browser's
 `crypto.getRandomValues`. It is three groups, about 59 bits, or as many more as the server's
 minimum length needs, and `None` only until `AuthState.rules` are read. A form of your own that
-offers to generate a password, as when registering, calls `AccountsState.suggestedPassword(rules)`
-with the rules it has read. Both are `SuggestedPassword` of `hecate-core`, which takes its random
-bytes from whoever calls it; the server generates the passwords it makes up with it too.
+offers to generate a password, as when registering, calls
+`SuggestedPassword.from(Randomness.bytes, rules.minPasswordLength)` with the rules it has read:
+`SuggestedPassword` of `hecate-core` takes its random bytes from whoever calls it, and the server
+generates the passwords it makes up with it too.
 
 Three more are made by a view for what it shows, and start every request through its own bindings:
 `SharingState(auth, kind, id, reloads)`, one resource's grants and link as its owner sees and

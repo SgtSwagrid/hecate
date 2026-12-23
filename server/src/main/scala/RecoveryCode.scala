@@ -2,6 +2,7 @@ package com.alecdorrington.hecate
 package server
 
 import cats.effect.IO
+import com.alecdorrington.hecate.model.SuggestedPassword.alphabet
 import java.security.SecureRandom
 import java.util.Locale
 
@@ -12,8 +13,6 @@ import java.util.Locale
   * stored as a plain SHA-256 hash.
   */
 object RecoveryCode:
-
-  private val alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
 
   private val length = 10
 
