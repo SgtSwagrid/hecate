@@ -15,7 +15,7 @@ object Dependencies:
     val munitCatsEffect = "2.2.1"
     val sttpClient      = "3.11.1"
     val angusMail       = "2.0.5"
-    val greenMail       = "2.1.18"
+    val greenMail       = "2.1.19"
 
     // My own libraries, each built from source at this commit of its repository
     // (see `Sources`). Before a release, each must be the commit of a release.
