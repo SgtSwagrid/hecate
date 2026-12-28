@@ -1,9 +1,35 @@
 import IdeSettings.packagePrefix
+import org.scalajs.jsenv.nodejs.NodeJSEnv
 import org.scalajs.sbtplugin.ScalaJSPlugin
-import sbt._
-import sbt.Keys._
-import sbtunidoc.BaseUnidocPlugin.autoImport.*
 import sbtunidoc.ScalaUnidocPlugin
+
+ThisBuild / description :=
+  "User accounts, sessions, groups and permissions for full stack Scala websites."
+
+ThisBuild / homepage := Some(uri("https://github.com/SgtSwagrid/hecate"))
+
+// Stated, as the git remote is the host's when built there.
+ThisBuild / scmInfo := Some(ScmInfo(
+  uri("https://github.com/SgtSwagrid/hecate"),
+  "scm:git:https://github.com/SgtSwagrid/hecate.git",
+))
+
+ThisBuild / organization         := "com.alecdorrington"
+ThisBuild / organizationName     := "SgtSwagrid"
+ThisBuild / organizationHomepage := Some(uri("https://github.com/SgtSwagrid"))
+
+// Still in beta: anything may change between minor versions until 1.0.0.
+ThisBuild / versionScheme := Some("early-semver")
+
+ThisBuild / licenses :=
+  List("MIT" -> uri("https://opensource.org/licenses/MIT"))
+
+ThisBuild / developers := List(Developer(
+  id = "SgtSwagrid",
+  name = "Alec Dorrington",
+  email = "alecdorrington@gmail.com",
+  url = uri("https://github.com/SgtSwagrid"),
+))
 
 // Project ids carry the library's name, so as not to clash with a host's.
 
@@ -18,6 +44,13 @@ ThisBuild / scalacOptions ++= Seq(
 )
 
 val projectRoot = "com.alecdorrington.hecate"
+
+// Whatever is compiled to JavaScript runs in the Node.js that sbt downloads
+// itself (see `ManagedNode`), never in one on the `PATH`.
+ThisBuild / jsEnv := Def.uncached {
+  val node = ManagedNode.nodeExecutable.value.getAbsolutePath
+  NodeJSEnv(NodeJSEnv.Config().withExecutable(node))
+}
 
 lazy val hecateCore = projectMatrix
   .in(file("core"))
@@ -142,5 +175,10 @@ lazy val hecate = project
       hecateServerTapir,
       hecateSmtp,
     ),
-    ScalaUnidoc / unidoc / scalacOptions ++= Seq("-project", "Hecate"),
+    // sbt already names the project to Scaladoc, after its artifact, so that
+    // name is replaced: an option given twice is warned of.
+    ScalaUnidoc / unidoc / scalacOptions ~= { options =>
+      val (before, after) = options.span(_ != "-project")
+      before ++ Seq("-project", "Hecate") ++ after.drop(2)
+    },
   )
